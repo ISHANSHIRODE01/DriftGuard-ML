@@ -13,10 +13,22 @@ from __future__ import annotations
 
 import os
 import time
-from pathlib import Path
+
 from typing import Optional
 
-import joblib
+import json
+import logging
+import secrets
+import threading
+import uuid
+from collections import deque
+
+from fastapi import Request, Header, Depends
+from fastapi.responses import JSONResponse, PlainTextResponse
+from opentelemetry.sdk.trace import TracerProvider
+from src.artifacts import verified
+from src.db.models import Observation
+from src.operations import record_label, status, rollback
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -31,31 +43,125 @@ app = FastAPI(
 )
 
 _repo: Optional[DriftRepository] = None
-_model = None
-_model_version: Optional[int] = None
+_lock = threading.Lock()
+_cache = {}
+_recent = deque()
+_counts = {}
+_tracer = TracerProvider().get_tracer("driftguard")
 
 
-def repo() -> DriftRepository:
+def repo():
     global _repo
     if _repo is None:
         _repo = DriftRepository(os.getenv("DATABASE_URL"))
-        _repo.create_schema()
     return _repo
 
 
+def authorized(x_api_key: str = Header("")):
+    expected = os.getenv("DG_API_KEY")
+    if not expected or not secrets.compare_digest(expected.encode(), x_api_key.encode()):
+        raise HTTPException(401, "API key required")
+    now = time.monotonic()
+    with _lock:
+        while _recent and now - _recent[0] >= 60:
+            _recent.popleft()
+        if len(_recent) >= int(os.getenv("DG_RATE", "120")):
+            raise HTTPException(429, "Request quota exceeded")
+        _recent.append(now)
+
+
+@app.middleware("http")
+async def observe(request: Request, call_next):
+    started = time.monotonic()
+    uid = uuid.uuid4().hex
+    with _tracer.start_as_current_span("http.request") as span:
+        trace = format(span.get_span_context().trace_id, "032x")
+        try:
+            response = await call_next(request)
+        except Exception:
+            logging.exception("Request failed %s", uid)
+            response = JSONResponse({"detail": "Service unavailable"}, 503)
+        route = getattr(request.scope.get("route"), "path", "other")
+        span.update_name(route)
+        span.set_attribute("http.response.status_code", response.status_code)
+        response.headers["X-Request-ID"] = uid
+        response.headers["X-Trace-ID"] = trace
+        key = (route, response.status_code)
+        with _lock:
+            _counts[key] = _counts.get(key, 0) + 1
+        logging.getLogger("uvicorn.error").info(json.dumps(dict(
+            request_id=uid, trace_id=trace, route=route, status=response.status_code,
+            ms=round((time.monotonic()-started)*1000,2))))
+        return response
+
+
+@app.get("/metrics", dependencies=[Depends(authorized)])
+def metrics():
+    with _lock:
+        return PlainTextResponse("".join(
+            f'driftguard_requests_total{{route="{path}",status="{code}"}} {count}\\n'
+            for (path, code), count in _counts.items()))
+
+
+@app.get("/livez")
+def live():
+    return {"status":"alive"}
+
+
 def load_champion():
-    """Lazy-load the champion artifact named by the registry."""
-    global _model, _model_version
     champ = repo().get_champion()
     if champ is None:
-        return None, None
-    if _model_version != champ.version:
-        path = Path(champ.artifact_path)
-        if not path.exists():
-            raise HTTPException(503, f"artifact missing on disk: {path}")
-        _model = joblib.load(path)
-        _model_version = champ.version
-    return _model, _model_version
+        raise HTTPException(503, "No champion")
+    digest = verified(champ)["sha256"]
+    with _lock:
+        if digest not in _cache:
+            estimator = verified(champ, load=True)
+            _cache.clear()
+            _cache[digest] = estimator
+        return _cache[digest], champ.version
+
+
+@app.get("/readyz")
+def ready():
+    _, version = load_champion()
+    return {"status":"ready", "version": version}
+
+
+@app.get("/operations", dependencies=[Depends(authorized)])
+def operations():
+    return status(repo())
+
+
+class Outcome(BaseModel):
+    label: int = Field(ge=0, le=1, strict=True)
+
+
+@app.post("/labels/{uid}", dependencies=[Depends(authorized)])
+def label(uid: uuid.UUID, outcome: Outcome):
+    try:
+        record_label(repo(), str(uid), outcome.label)
+    except LookupError:
+        raise HTTPException(404, "Unknown prediction")
+    except ValueError:
+        raise HTTPException(409, "Label already recorded")
+    return {"status":"recorded"}
+
+
+class Rollback(BaseModel):
+    version: int
+    reason: str = Field(min_length=3, max_length=200)
+
+
+@app.post("/rollback", dependencies=[Depends(authorized)])
+def revert(body: Rollback, x_admin_key: str = Header("")):
+    expected = os.getenv("DG_ADMIN_KEY")
+    if not expected or not secrets.compare_digest(expected.encode(), x_admin_key.encode()):
+        raise HTTPException(403, "Operator key required")
+    try:
+        rollback(repo(), body.version, body.reason)
+    except ValueError:
+        raise HTTPException(409, "Invalid rollback target")
+    return ready()
 
 
 class Record(BaseModel):
@@ -69,7 +175,7 @@ class Record(BaseModel):
 
 
 class PredictRequest(BaseModel):
-    records: list[Record]
+    records: list[Record] = Field(min_length=1, max_length=512)
 
 
 @app.get("/health")
@@ -82,8 +188,9 @@ def health():
     }
 
 
-@app.post("/predict")
-def predict(req: PredictRequest):
+@app.post("/predict", dependencies=[Depends(authorized)])
+def predict(req: PredictRequest, preview: bool = False):
+    """Use preview for what-if scenarios that should not wait for outcomes."""
     model, version = load_champion()
     if model is None:
         raise HTTPException(503, "no champion model registered; run the pipeline first")
@@ -94,27 +201,33 @@ def predict(req: PredictRequest):
     probs = model.predict_proba(df)[:, 1]
     latency_ms = (time.perf_counter() - t0) * 1000
 
+    ids = [None] * len(preds)
+    if not preview:
+        ids = [str(uuid.uuid4()) for _ in preds]
+        with repo().session() as s:
+            s.add_all(Observation(id=uid, version=version, prediction=int(p))
+                      for uid,p in zip(ids,preds))
     return {
         "model_version": version,
         "n_records": len(df),
         "latency_ms": round(latency_ms, 2),
         "predictions": [
-            {"prediction": int(p), "probability_up": round(float(q), 4)}
-            for p, q in zip(preds, probs)
+            {"prediction_id": uid, "prediction": int(p), "probability_up": round(float(q), 4)}
+            for uid, p, q in zip(ids, preds, probs)
         ],
     }
 
 
-@app.get("/monitoring/timeline")
+@app.get("/monitoring/timeline", dependencies=[Depends(authorized)])
 def timeline():
     return {"timeline": repo().timeline()}
 
 
-@app.get("/monitoring/features")
+@app.get("/monitoring/features", dependencies=[Depends(authorized)])
 def features(limit: int = 10):
     return {"features": repo().most_drifted_features(limit)}
 
 
-@app.get("/models")
+@app.get("/models", dependencies=[Depends(authorized)])
 def models():
     return {"models": repo().model_history()}

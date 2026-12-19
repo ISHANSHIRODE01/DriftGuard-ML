@@ -153,3 +153,34 @@ class PredictionBatch(Base):
     mean_latency_ms = Column(Float)
 
     model_version = relationship("ModelVersion", back_populates="predictions")
+
+
+class Decision(Base):
+    __tablename__ = "decisions"
+    id = Column(Integer, primary_key=True)
+    created = Column(DateTime(timezone=True), default=_utcnow)
+    previous = Column(Integer)
+    version = Column(Integer, nullable=False)
+    reason = Column(String(512), nullable=False)
+
+
+class Observation(Base):
+    __tablename__ = "observations"
+    id = Column(String(36), primary_key=True)
+    created = Column(DateTime(timezone=True), default=_utcnow)
+    version = Column(Integer, nullable=False)
+    prediction = Column(Integer, nullable=False)
+    label = Column(Integer)
+    received = Column(DateTime(timezone=True))
+
+
+class BaselineCheck(Base):
+    __tablename__ = "baseline_checks"
+    batch = Column(Integer, primary_key=True)
+    share = Column(Float, nullable=False)
+    alert = Column(Boolean, nullable=False)
+
+
+Index("uq_one_champion", ModelVersion.is_champion, unique=True,
+      sqlite_where=ModelVersion.is_champion.is_(True),
+      postgresql_where=ModelVersion.is_champion.is_(True))

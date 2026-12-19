@@ -1,0 +1,62 @@
+.stApp {
+ color-scheme:MODE;
+ --ink:light-dark(#15203b,#eff3ff);
+ --muted:light-dark(#51617b,#b1bed8);
+ --panel:light-dark(#fff,#171e30);
+ --line:light-dark(#dfe4f0,#33405b);
+ --soft:light-dark(#f5f7fc,#0d1322);
+ --accent:light-dark(#5143ce,#afaaff);
+ background:var(--soft);color:var(--ink);
+}
+[data-testid=stHeader]{display:none}
+.stMainBlockContainer{max-width:1180px;padding:1.5rem 4% 4rem}
+.brand{display:flex;align-items:center;gap:10px;font-size:23px;font-weight:760;letter-spacing:-1px}
+.stApp :is(h1,h2,h3,p,label,summary){color:inherit}
+.stApp [data-testid=stCaptionContainer]{color:var(--muted)}
+.stApp [data-testid=stVerticalBlockBorderWrapper]:has(>div>div[data-testid=stVerticalBlock]){border-color:var(--line)}
+.stApp [data-testid=stVerticalBlockBorderWrapper][style*="border: 1px"],
+.stApp [data-testid=stVerticalBlock]:has(>div>div>div[data-testid=stNumberInput]){border-color:var(--line)}
+.stApp [data-testid=stVerticalBlock][style*="border: 1px"],.stApp [data-testid=stLayoutWrapper]:has(>div[style*="border: 1px"]){background:var(--panel);border-radius:18px}
+.stApp [data-baseweb=tab-list]{gap:1.8rem;border-bottom:1px solid var(--line)}
+.stApp button[role=tab]{color:var(--muted)}
+.stApp button[role=tab][aria-selected=true],.intro small{color:var(--accent)}
+.stApp [data-baseweb=tab-highlight]{background:var(--accent)}
+.stApp button:not([role=tab]):not([data-testid*=Header]){color:var(--ink);background:var(--panel);border-color:var(--line)}
+.stApp button:hover{border-color:var(--accent)!important}
+.stApp button:is([data-testid=stBaseButton-primary],[aria-pressed=true],[aria-checked=true],[kind*=Active]){background:#5749de!important;color:white!important}
+.stApp [data-baseweb=input],.stApp [data-baseweb=base-input],.stApp input{background:var(--soft);color:var(--ink);-webkit-text-fill-color:var(--ink)}
+.stApp [data-testid=stNumberInputContainer],.stApp details{border-color:var(--line);background:var(--panel);color:var(--ink)}
+.stApp summary:hover{background:var(--soft)}
+.stApp [role=slider]{background:#7569f4}
+.intro{padding:14px 0 12px;color:var(--muted)}
+.intro small,.tag{font-size:11px;font-weight:720;letter-spacing:1.7px}
+.stApp .intro h1{font-size:clamp(28px,4vw,42px);letter-spacing:-.05em;color:var(--ink);padding:.4rem 0}
+.stApp h3{font-size:21px;letter-spacing:-.03em;padding:0}
+.result{border-radius:20px;background:radial-gradient(circle at 90% 0%,#393583,transparent 58%),#131c38;color:#cbd6f2;text-align:center;padding:30px 8%;font-size:14px}
+.tag{color:#c3c4ff}
+.ring{width:186px;height:186px;margin:28px auto 18px;border-radius:50%;padding:12px;background:conic-gradient(#70e1d1 var(--score),#424873 0)}
+.ring>div{background:#172242;border-radius:50%;height:100%;display:flex;flex-direction:column;justify-content:center;font-size:12px}
+.ring strong{font-size:40px;letter-spacing:-2px;line-height:1.25;color:white}
+.stApp .result h2{color:white;font-size:30px;letter-spacing:-1px;padding:0 0 6px}
+.split{display:flex;justify-content:space-between;margin:28px 0 10px;font-weight:600}
+.split span:first-child{color:#70e1d1}
+.bar,.bar div{height:7px;border-radius:8px;background:#aba6ff}
+.bar div{background:#70e1d1}
+@media(max-width:660px){
+.stMainBlockContainer{padding:1rem}
+.stApp [data-baseweb=tab-list]{gap:.8rem}
+button[role=tab] p{font-size:13px}
+.brand{font-size:18px;gap:6px}
+.brand svg{width:26px}
+.intro{padding:0}
+}
+.stApp :is(.st-key-inputs,.st-key-explain){background:var(--panel);border-color:var(--line);border-radius:18px;padding:22px} .brand:before{content:"";width:30px;height:30px;background:repeating-linear-gradient(120deg,#5a4ff0 0 7px,transparent 7px 10px);border-radius:9px} .brand svg{display:none}
+.stApp [role=tab],.stApp [role=tab] p{color:var(--muted)!important}
+.stApp [role=tab][aria-selected=true] p{color:var(--accent)!important}
+.stApp [data-testid=stTabs] [role=tablist]{border-color:var(--line)}
+.stApp [data-testid=stMetric] *,.stApp [data-testid=stWidgetLabel] p{color:var(--ink)!important}
+.stApp [data-testid=stAlert] p{color:var(--ink)}
+.stApp .intro h1,.stApp .result h2{margin:0!important;padding:.4rem 0!important}
+.stApp .stVerticalBlock:has(>div>div>div.st-key-nswprice){border-color:var(--line)}
+.stApp [data-testid=stSlider] [role=slider]{background:var(--accent)!important}
+.stApp [data-testid=stSlider] [data-testid=stSliderThumbValue]{color:var(--accent)!important}

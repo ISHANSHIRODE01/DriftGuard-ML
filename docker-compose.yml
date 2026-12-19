@@ -1,36 +1,55 @@
+x-config: &config
+  DATABASE_URL: postgresql+psycopg2://driftguard:${DG_DB_PASSWORD:?use a URL-safe password}@db:5432/driftguard
+  DG_SIGNING_KEY: ${DG_SIGNING_KEY:?random secret required}
+  DG_ARTIFACTS: /app/artifacts
+
 services:
   db:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: driftguard
-      POSTGRES_PASSWORD: driftguard
+      POSTGRES_PASSWORD: ${DG_DB_PASSWORD:?required}
       POSTGRES_DB: driftguard
-    ports: ["5432:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U driftguard"]
       interval: 5s
-      timeout: 5s
-      retries: 10
+      retries: 20
+
+  bootstrap:
+    build: .
+    command: python -m scripts.bootstrap
+    environment: *config
+    healthcheck:
+      disable: true
+    depends_on:
+      db: {condition: service_healthy}
+    volumes: ["models:/app/artifacts"]
 
   api:
     build: .
     environment:
-      DATABASE_URL: postgresql+psycopg2://driftguard:driftguard@db:5432/driftguard
-      MLFLOW_TRACKING_URI: sqlite:///mlflow.db
-    ports: ["8000:8000"]
+      <<: *config
+      DG_API_KEY: ${DG_API_KEY:?required}
+      DG_ADMIN_KEY: ${DG_ADMIN_KEY:?required}
+    ports: ["127.0.0.1:8011:8000"]
     depends_on:
-      db: {condition: service_healthy}
-    volumes: ["./artifacts:/app/artifacts"]
+      bootstrap: {condition: service_completed_successfully}
+    volumes: ["models:/app/artifacts:ro"]
 
   dashboard:
     build: .
-    command: streamlit run dashboard/app.py --server.port=8501 --server.address=0.0.0.0
+    command: streamlit run dashboard/app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true
     environment:
-      DATABASE_URL: postgresql+psycopg2://driftguard:driftguard@db:5432/driftguard
-    ports: ["8501:8501"]
+      DATABASE_URL: postgresql+psycopg2://driftguard:${DG_DB_PASSWORD}@db:5432/driftguard
+      DG_API_KEY: ${DG_API_KEY}
+      DG_API_URL: http://api:8000
+    ports: ["127.0.0.1:8511:8501"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
     depends_on:
-      db: {condition: service_healthy}
+      api: {condition: service_healthy}
 
 volumes:
   pgdata:
+  models:

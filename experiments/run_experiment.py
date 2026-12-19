@@ -16,6 +16,7 @@ measurement rather than an assertion.
 
 from __future__ import annotations
 
+import os
 import argparse
 import json
 from pathlib import Path
@@ -56,10 +57,12 @@ def run_static_baseline(batches, artifact_dir="artifacts/baseline") -> list[dict
 def run_driftguard(batches, db_url: str) -> list[dict]:
     """Arm B: full monitoring loop with gated retraining."""
     repo = DriftRepository(db_url)
-    repo.drop_schema()
     repo.create_schema()
+    if repo.model_history():
+        raise RuntimeError("Use an empty experiment database and a new artifact directory")
 
-    monitor = DriftMonitor(repo, MonitorConfig())
+    monitor = DriftMonitor(repo, MonitorConfig(artifact_dir=os.environ.get("DG_ARTIFACTS", "artifacts"),
+                                             log_to_mlflow=os.getenv("DG_MLFLOW") == "1"))
     monitor.fit_initial(batches[:BOOTSTRAP_BATCHES])
     print(
         f"[driftguard] champion v{monitor.champion_version} | "
@@ -84,7 +87,9 @@ def run_driftguard(batches, db_url: str) -> list[dict]:
         )
         flag = ""
         if out.retrain_triggered:
-            flag = " [RETRAIN->PROMOTED]" if out.promoted else " [RETRAIN->rejected]"
+            flag = " [RETRAIN]"
+        if out.promoted:
+            flag = " [PROMOTED]"
         print(
             f"  batch {out.batch_index:2d} | acc={out.batch_accuracy:.4f} "
             f"| drift {out.n_features_drifted}/5 | v{out.champion_version}{flag}"
@@ -98,10 +103,13 @@ def main() -> None:
     ap.add_argument("--data", default="data/elec2.csv")
     ap.add_argument("--batch-size", type=int, default=1440)
     ap.add_argument("--max-batches", type=int, default=None)
-    ap.add_argument("--db", default="sqlite:///driftguard.db")
-    ap.add_argument("--out", default="reports")
+    ap.add_argument("--db", default=os.getenv("DATABASE_URL", "sqlite:///driftguard.db"))
+    ap.add_argument("--out", default="artifacts/reports")
     args = ap.parse_args()
 
+    directory = Path(os.getenv("DG_ARTIFACTS", "artifacts"))
+    if any(directory.rglob("*.joblib")):
+        raise RuntimeError("Choose a fresh DG_ARTIFACTS directory for a new experiment")
     df = load_elec2(args.data)
     batches = make_batches(df, args.batch_size, args.max_batches)
     print(f"ELEC2: {len(df):,} rows -> {len(batches)} batches of {args.batch_size}\n")
@@ -109,7 +117,7 @@ def main() -> None:
     print("=" * 62)
     print("ARM A: STATIC BASELINE (no retraining)")
     print("=" * 62)
-    static_rows = run_static_baseline(batches)
+    static_rows = run_static_baseline(batches, Path(os.getenv("DG_ARTIFACTS","artifacts")) / "baseline")
 
     print()
     print("=" * 62)

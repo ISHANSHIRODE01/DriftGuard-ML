@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import pandas as pd
+import numpy as np
+from src.db.models import BaselineCheck
 
 from src.data.loader import MONITORED_FEATURES, Batch
 from src.db.repository import DriftRepository
@@ -42,7 +44,8 @@ class MonitorConfig:
     performance_drop_tolerance: float = 0.05
 
     # Promotion gate: challenger must beat champion by at least this margin.
-    promotion_margin: float = 0.01
+    promotion_margin: float = 0.0
+    min_gate_rows: int = 200
 
     # Sliding retrain window, in batches.
     retrain_window_batches: int = 6
@@ -128,6 +131,9 @@ class DriftMonitor:
         # Reference window for drift = the data the champion learned from.
         self.reference = pd.concat([b.raw for b in batches], ignore_index=True)
         self.history = list(batches)
+        self.fixed = self.reference.copy()
+        self.pending = None
+        self.streak = 0
 
     # --------------------------------------------------------------- stepping
 
@@ -141,6 +147,14 @@ class DriftMonitor:
             self.reference[MONITORED_FEATURES], batch.raw[MONITORED_FEATURES]
         )
 
+        baseline = self.detector.detect(
+            self.fixed[MONITORED_FEATURES], batch.raw[MONITORED_FEATURES]
+        )
+        self.streak = self.streak + 1 if baseline.dataset_drift_detected else 0
+        with self.repo.session() as session:
+            session.add(BaselineCheck(batch=batch.index, share=baseline.drift_share,
+                                      alert=self.streak >= 2))
+        serving_id = self.champion_id
         # 2. Observed performance of the serving model on this batch.
         perf = evaluate(self.champion, batch.X, batch.y)
         self.repo.log_predictions(
@@ -170,7 +184,7 @@ class DriftMonitor:
             and batch.index - self._last_retrain_batch
             < self.cfg.min_batches_between_retrains
         )
-        should_retrain = bool(reasons) and not cooling
+        should_retrain = bool(reasons) and not cooling and self.pending is None
         if reasons and cooling:
             reasons.append("suppressed by cool-down")
 
@@ -178,17 +192,17 @@ class DriftMonitor:
 
         promoted = False
         if should_retrain:
-            promoted = self._retrain_and_gate(batch)
+            self._start_candidate()
             self._last_retrain_batch = batch.index
-            if promoted:
-                reason_text += " -> challenger promoted"
-            else:
-                reason_text += " -> challenger rejected by gate"
+            reason_text += " -> challenger started" if self.pending else " -> insufficient classes"
+        if self.pending:
+            promoted, message = self._compare(batch)
+            reason_text += " | " + message
 
         # 4. Persist the cycle.
         self.repo.log_drift_run(
             batch_index=batch.index,
-            model_version_id=self.champion_id,
+            model_version_id=serving_id,
             n_features_tested=report.n_features_tested,
             n_features_drifted=report.n_features_drifted,
             dataset_drift_detected=report.dataset_drift_detected,
@@ -220,20 +234,12 @@ class DriftMonitor:
 
     # -------------------------------------------------------------- retraining
 
-    def _retrain_and_gate(self, batch: Batch) -> bool:
-        """
-        Train a challenger on the recent window and hold a fair contest.
-
-        Both models are scored on the same window -- the most recent batch,
-        which neither has trained on. Comparing a challenger's fresh
-        validation score against the champion's months-old score would be
-        rigged in the challenger's favour.
-        """
+    def _start_candidate(self):
         window = self.history[-self.cfg.retrain_window_batches :]
         X = pd.concat([b.X for b in window], ignore_index=True)
         y = pd.concat([b.y for b in window], ignore_index=True)
 
-        if y.nunique() < 2:
+        if y.iloc[:int(.8 * len(y))].nunique() < 2:
             return False  # degenerate window, nothing to learn
 
         challenger = train_model(
@@ -254,23 +260,34 @@ class DriftMonitor:
             mlflow_run_id=challenger.mlflow_run_id,
         )
 
-        # Head-to-head on the identical unseen window.
-        champ_score = evaluate(self.champion, batch.X, batch.y)["accuracy"]
-        chall_score = evaluate(challenger.model, batch.X, batch.y)["accuracy"]
+        self.pending = (challenger, challenger_id, window, [])
 
-        if chall_score >= champ_score + self.cfg.promotion_margin:
-            self.repo.promote(
-                challenger_id,
-                f"beat champion v{self.champion_version} on batch {batch.index}: "
-                f"{chall_score:.4f} vs {champ_score:.4f}",
-            )
-            self.champion = challenger.model
-            self.champion_id = challenger_id
-            self.champion_version = challenger.version
-            self.champion_val_accuracy = challenger.val_accuracy
-
-            # Reference window follows the new champion's training data.
-            self.reference = pd.concat([b.raw for b in window], ignore_index=True)
-            return True
-
-        return False
+    def _compare(self, batch):
+        candidate, candidate_id, window, scores = self.pending
+        actual = batch.y.to_numpy()
+        delta = ((candidate.model.predict(batch.X) == actual).astype(float)
+                 - (self.champion.predict(batch.X) == actual))
+        scores.append(delta)
+        if len(scores) < 2:
+            return False, f"v{candidate.version} awaiting second batch"
+        self.pending = None
+        # Paired resampling of contiguous daily blocks within each batch.
+        rng = np.random.default_rng(42)
+        draws = []
+        for diff in scores:
+            if len(diff) < self.cfg.min_gate_rows:
+                return False, "gate skipped (small batch)"
+            blocks = np.array_split(diff, max(2, len(diff) // 48))
+            means = np.array([block.mean() for block in blocks])
+            draws.append(rng.choice(means, (2000, len(means))).mean(axis=1))
+        lower = np.quantile(np.mean(draws, axis=0), .025)
+        message = f"v{candidate.version} batch {batch.index} accuracy gain lower bound {lower:.5f}"
+        if lower <= self.cfg.promotion_margin or min(d.mean() for d in scores) < 0:
+            return False, message + " rejected"
+        self.repo.promote(candidate_id, message)
+        self.champion = candidate.model
+        self.champion_id = candidate_id
+        self.champion_version = candidate.version
+        self.champion_val_accuracy = candidate.val_accuracy
+        self.reference = pd.concat([b.raw for b in window], ignore_index=True)
+        return True, message + " promoted"

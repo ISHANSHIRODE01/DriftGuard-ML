@@ -1,133 +1,180 @@
-"""Streamlit monitoring dashboard reading directly from the drift store."""
-
-from __future__ import annotations
-
+"""Beginner-friendly overview of the ELEC2 benchmark and live predictions."""
 import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
+import httpx
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from plotly.subplots import make_subplots
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from src.db.repository import DriftRepository
 
-st.set_page_config(page_title="DriftGuard Monitor", page_icon="📉", layout="wide")
+st.set_page_config(page_title="DriftGuard | Model overview", page_icon=":material/monitoring:", layout="wide")
+from dashboard.playground import header, playground
 
-
+dark = header()
 @st.cache_resource
-def get_repo() -> DriftRepository:
-    return DriftRepository(os.getenv("DATABASE_URL"))
+def get_repo(url):
+    return DriftRepository(url)
 
 
-st.title("DriftGuard — Model Drift Monitor")
-st.caption(
-    "ELEC2 benchmark · KS + PSI drift detection · champion-challenger promotion gate"
-)
+def percent(value):
+    return "—" if pd.isna(value) else f"{value:.1%}"
 
-repo = get_repo()
+
+def metric(column, name, value, note):
+    with column.container(border=True):
+        st.metric(name, value)
+        st.caption(note)
+
+
+def chart(frame, field, label, color, bars=False):
+    values = dict(x=frame.batch_index, y=frame[field], name=label,
+                  hovertemplate="Batch %{x} · %{y:.1%}<extra></extra>")
+    if bars:
+        trace = go.Bar(**values, marker_color=color)
+    else:
+        trace = go.Scatter(**values, mode="lines+markers", line=dict(color=color, width=3),
+                           marker_size=6, fill="tozeroy", fillcolor="rgba(13,148,136,.09)")
+    fig = go.Figure(trace)
+    fig.update_layout(font_color="#bac7df" if dark else "#41516a", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=265, margin=dict(l=0,r=12,t=12,b=0), hovermode="closest",
+                      dragmode=False, bargap=.32)
+    fig.update_yaxes(range=[0,1.04], tickformat=".0%", dtick=.25, gridcolor="rgba(130,145,163,.2)")
+    fig.update_xaxes(title="Batch number", nticks=7, showgrid=False)
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar":False, "scrollZoom":False})
+
+
+api = os.getenv("DG_API_URL", "http://127.0.0.1:8011")
+headers = {"X-API-Key": os.getenv("DG_API_KEY", "")}
+try:
+    state = httpx.get(api + "/operations", headers=headers, timeout=8).raise_for_status().json()
+except httpx.HTTPError:
+    st.error("Monitoring is unavailable. Check the API connection and access key, then refresh.")
+    st.stop()
 
 try:
+    repo = get_repo(os.getenv("DATABASE_URL"))
     timeline = pd.DataFrame(repo.timeline())
     models = pd.DataFrame(repo.model_history())
     features = pd.DataFrame(repo.most_drifted_features())
-except Exception as exc:
-    st.error(f"Cannot read monitoring store: {exc}")
-    st.info("Run `python experiments/run_experiment.py` to populate it.")
+except Exception:
+    st.error("Could not load the experiment history. Check the database connection and refresh.")
     st.stop()
 
-if timeline.empty:
-    st.warning("No monitoring runs recorded yet.")
-    st.stop()
+guidance = {
+    "Missing or invalid champion": "**Model verification failed.** Check the model file in Models before relying on predictions.",
+    "Sustained drift against the initial reference": "**Test data has shifted.** Compare accuracy in History with the input trends in Drift.",
+    "Labels overdue by more than 24 hours": "**Some results are over a day late.** Check the outcome feed in Live before judging prediction quality.",
+}
+try_it, overview, drift, live, registry = st.tabs(["Predict", "History", "Drift", "Live", "Models"])
+with try_it:
+    playground(api, headers, dark)
 
-# ---------------------------------------------------------------- KPI row
-champ = models[models.is_champion]
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Batches monitored", len(timeline))
-c2.metric("Models trained", len(models))
-c3.metric(
-    "Champion",
-    f"v{int(champ.version.iloc[0])}" if not champ.empty else "none",
-)
-c4.metric("Promotions", int(timeline.retrain_triggered.sum()))
+def alerts():
+    for alert in state["alerts"]:
+        st.warning(guidance.get(alert, alert), icon=":material/warning:")
+    if not state["alerts"]:
+        st.success("No active monitoring alerts.", icon=":material/check_circle:")
 
-# ---------------------------------------------------- performance + drift
-fig = make_subplots(
-    rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.09,
-    subplot_titles=("Batch performance of the serving model",
-                    "Features drifted per batch"),
-)
-fig.add_trace(
-    go.Scatter(x=timeline.batch_index, y=timeline.batch_accuracy,
-               name="Accuracy", mode="lines+markers", line=dict(color="#1e8449")),
-    row=1, col=1,
-)
-fig.add_trace(
-    go.Scatter(x=timeline.batch_index, y=timeline.batch_f1,
-               name="F1", mode="lines+markers", line=dict(color="#2980b9")),
-    row=1, col=1,
-)
-fig.add_trace(
-    go.Bar(x=timeline.batch_index, y=timeline.n_features_drifted,
-           name="Drifted features",
-           marker_color=["#e67e22" if d else "#95a5a6"
-                         for d in timeline.dataset_drift_detected]),
-    row=2, col=1,
-)
-for _, r in timeline[timeline.retrain_triggered].iterrows():
-    fig.add_vline(x=r.batch_index, line_dash="dot",
-                  line_color="#8e44ad", opacity=0.5, row=1, col=1)
 
-fig.update_yaxes(title_text="Score", row=1, col=1)
-fig.update_yaxes(title_text="Count", row=2, col=1)
-fig.update_xaxes(title_text="Batch index", row=2, col=1)
-fig.update_layout(height=620, hovermode="x unified",
-                  legend=dict(orientation="h", y=1.08))
-st.plotly_chart(fig, use_container_width=True)
+active = models[models.is_champion] if not models.empty else models
+version = f"v{int(active.version.iloc[0])}" if not active.empty else "None"
 
-# ------------------------------------------------------------ two columns
-left, right = st.columns(2)
+with overview:
+    alerts()
+    if timeline.empty:
+        st.info("No test batches yet. Run the benchmark to see accuracy and data changes here.")
+    else:
+        last = timeline.iloc[-1]
+        st.subheader("Latest test results")
+        st.caption(f"Historical electricity data (ELEC2) · Batch {int(last.batch_index)} · A batch is a group of predictions checked together.")
+        a,b,c = st.columns(3)
+        delta = timeline.batch_accuracy.diff().iloc[-1] * 100
+        change = "Share of correct predictions" if pd.isna(delta) else f"{delta:+.1f} percentage points since the last batch"
+        metric(a, "Correct predictions", percent(last.batch_accuracy), change)
+        metric(b, "Inputs that changed", percent(last.drift_share),
+               f"{int(last.n_features_drifted)} inputs shifted from the training data")
+        metric(c, "Current model", version, "Model file verified" if state["sha256"] else "Verification needed")
+        with st.container(border=True):
+            st.subheader("Accuracy over time")
+            st.caption("Higher is better. Each point shows the share of correct predictions in one test batch.")
+            chart(timeline, "batch_accuracy", "Accuracy", "#0d9488")
+            st.write(f"Across **{len(timeline)} batches**, average accuracy was **{percent(timeline.batch_accuracy.mean())}**. The model used for predictions can change between batches.")
+        with st.expander("How well does the model identify above-average prices?"):
+            st.write("The F1 score balances two things — how many predictions of above-average prices were right and how many above-average prices the model caught. Higher is better.")
+            chart(timeline, "batch_f1", "F1", "#0d9488")
 
-with left:
-    st.subheader("Feature drift frequency")
-    if not features.empty:
-        st.bar_chart(features.set_index("feature")["drift_rate"])
-        st.dataframe(features, use_container_width=True, hide_index=True)
+with drift:
+    st.subheader("What changed in the data?")
+    st.write("Drift means the pattern of incoming values has shifted. For example, electricity demand may be higher than usual. A change alone doesn’t tell us whether predictions got worse.")
+    if timeline.empty:
+        st.info("No data comparisons yet.")
+    else:
+        a,b = st.columns(2)
+        metric(a, "Compared with original training data", percent(state["fixed_share"]), "Share of inputs that changed in the latest batch")
+        metric(b, "Compared with recent training data", percent(last.drift_share), "Uses the model that scored the latest batch")
+        if not features.empty:
+            with st.container(border=True):
+                st.subheader("Which inputs changed most often?")
+                st.caption("Share of monitored batches where each input changed compared with its training data.")
+                names = {"nswprice":"New South Wales price","nswdemand":"New South Wales demand",
+                         "vicprice":"Victoria price","vicdemand":"Victoria demand","transfer":"Electricity transfer"}
+                for row in features.sort_values("drift_rate", ascending=False).itertuples():
+                    st.progress(float(row.drift_rate), text=f"{names.get(row.feature,row.feature)} · {row.times_drifted} of {row.n} batches ({row.drift_rate:.0%})")
+        st.subheader("Share of inputs that changed over time")
+        chart(timeline, "drift_share", "Changed inputs", "#d99430", bars=True)
+        with st.expander("Technical details"):
+            st.write("For numerical inputs, the detector checks both statistical significance (KS) and the size of the shift (PSI).")
+            st.dataframe(features, hide_index=True)
 
-with right:
-    st.subheader("Model registry")
-    st.dataframe(
-        models[["version", "algorithm", "val_accuracy", "val_f1", "is_champion"]],
-        use_container_width=True, hide_index=True,
-    )
+with live:
+    alerts()
+    st.button("Refresh results")
+    st.subheader("Live prediction results")
+    st.write("Each prediction needs an actual outcome before we can score it. These results are separate from the historical test batches.")
+    a,b = st.columns(2)
+    metric(a, "Waiting for outcomes", state["pending"], "Oldest request · " + str(state["oldest_pending"] or "None"))
+    metric(b, "Outcomes received", sum(r["count"] for r in state["outcomes"]), "Last received · " + str(state["latest_label"] or "None"))
+    st.caption("All times are UTC.")
+    if state["outcomes"]:
+        outcomes = pd.DataFrame(state["outcomes"])
+        outcomes["accuracy"] = outcomes.accuracy.map(percent)
+        st.dataframe(outcomes.rename(columns={"version":"Model version","count":"Scored predictions","accuracy":"Accuracy"}), hide_index=True)
+    else:
+        st.info("No outcomes received yet. Accuracy will appear here once results arrive.")
 
-st.subheader("Retraining decisions")
-events = timeline[timeline.retrain_triggered][
-    ["batch_index", "n_features_drifted", "batch_accuracy", "trigger_reason"]
-]
-st.dataframe(events, use_container_width=True, hide_index=True)
-
-with st.expander("How the retrain decision works"):
-    st.markdown(
-        """
-**Trigger** — fires when *either* condition holds:
-
-* **Distribution drift**: more than 50% of monitored features fail a
-  Kolmogorov-Smirnov test at p < 0.05 **and** have PSI ≥ 0.10. The PSI floor
-  is essential — with large samples KS flags trivial shifts as significant.
-* **Performance breach**: batch accuracy falls more than 5 points below the
-  champion's validation accuracy.
-
-Monitoring only distributions misses concept drift where features look stable
-but the feature→label relationship changed. Monitoring only performance means
-waiting for labels, which in production arrive late or never.
-
-**Promotion gate** — a challenger must beat the champion by ≥ 1 point on the
-*same* unseen batch. Both are scored on identical data; comparing a fresh
-validation score to a stale one would rig the contest. Retrains that fail the
-gate are logged and discarded.
-        """
-    )
+with registry:
+    st.subheader("Model history")
+    st.write(f"Current model **{version}** · {len(models)} versions trained")
+    if not models.empty:
+        table = models[["version","algorithm","val_accuracy","val_f1","is_champion"]].copy()
+        for col in ["val_accuracy","val_f1"]:
+            table[col] = table[col].map(percent)
+        table.columns = ["Version","Algorithm","Validation accuracy","Validation F1","Current"]
+        st.dataframe(table.iloc[::-1], hide_index=True)
+    with st.expander("How are models chosen?"):
+        st.write("The benchmark can train a replacement when at least half the inputs shift or accuracy falls more than five percentage points below validation accuracy. A waiting period limits repeated training.")
+        st.write("A replacement must avoid losing accuracy in either of two test batches and show a positive lower confidence bound for its accuracy gain.")
+        if not timeline.empty:
+            st.write(f"Training started {int(timeline.retrain_triggered.sum())} times.")
+            events = timeline[timeline.retrain_triggered | timeline.trigger_reason.str.contains('bound', na=False)]
+            st.dataframe(events[['batch_index','n_features_drifted','batch_accuracy','trigger_reason']], hide_index=True)
+    with st.expander("Model file verification and change log"):
+        st.write("Verified file fingerprint (SHA-256)")
+        st.code(state["sha256"] or "Unavailable")
+        st.dataframe(state["history"], hide_index=True)
+    with st.expander("Admin · Restore a previous model"):
+        st.warning("Restoring a version changes the model used for future predictions.")
+        with st.form("rollback", clear_on_submit=True):
+            target = st.number_input("Previously active version", min_value=1, step=1)
+            reason = st.text_input("Reason")
+            secret = st.text_input("Operator key", type="password")
+            if st.form_submit_button("Restore model"):
+                try:
+                    httpx.post(api + "/rollback", headers={**headers, "X-Admin-Key": secret},
+                               json={"version":target,"reason":reason}).raise_for_status()
+                    st.rerun()
+                except httpx.HTTPError:
+                    st.error("Restore failed. Check the operator key, reason, version and model file.")

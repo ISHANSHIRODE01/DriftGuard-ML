@@ -45,7 +45,12 @@ def _register(repo, version: int, acc: float) -> int:
 
 
 class TestRegistry:
-    def test_exactly_one_champion_after_promotions(self, repo):
+    @pytest.fixture(autouse=True)
+    def fake_artifact(self, monkeypatch):
+        # Registry-only tests use synthetic rows. Real artifacts are tested separately.
+        monkeypatch.setattr("src.db.repository.verified", lambda *args, **kwargs: True)
+
+    def test_exactly_one_champion_after_promotions(self, repo, tmp_path):
         a, b, c = _register(repo, 1, 0.7), _register(repo, 2, 0.8), _register(repo, 3, 0.9)
         repo.promote(a, "first")
         repo.promote(b, "second")
@@ -55,33 +60,33 @@ class TestRegistry:
         assert len(champs) == 1
         assert champs[0]["version"] == 3
 
-    def test_champion_is_retrievable(self, repo):
+    def test_champion_is_retrievable(self, repo, tmp_path):
         mid = _register(repo, 1, 0.75)
         repo.promote(mid, "only")
         champ = repo.get_champion()
         assert champ is not None and champ.version == 1
 
-    def test_no_champion_before_promotion(self, repo):
+    def test_no_champion_before_promotion(self, repo, tmp_path):
         _register(repo, 1, 0.75)
         assert repo.get_champion() is None
 
-    def test_version_numbers_increment(self, repo):
+    def test_version_numbers_increment(self, repo, tmp_path):
         assert repo.next_version() == 1
         _register(repo, 1, 0.7)
         assert repo.next_version() == 2
 
-    def test_promoting_unknown_id_raises(self, repo):
+    def test_promoting_unknown_id_raises(self, repo, tmp_path):
         with pytest.raises(ValueError, match="does not exist"):
             repo.promote(9999, "nope")
 
-    def test_duplicate_version_rejected(self, repo):
+    def test_duplicate_version_rejected(self, repo, tmp_path):
         _register(repo, 1, 0.7)
         with pytest.raises(Exception):
             _register(repo, 1, 0.8)
 
 
 class TestDriftRunLogging:
-    def test_drift_run_persists_feature_detail(self, repo):
+    def test_drift_run_persists_feature_detail(self, repo, tmp_path):
         run_id = repo.log_drift_run(
             batch_index=4, model_version_id=None,
             n_features_tested=3, n_features_drifted=2,
@@ -104,7 +109,7 @@ class TestDriftRunLogging:
         ranked = repo.most_drifted_features()
         assert ranked[0]["times_drifted"] == 1
 
-    def test_timeline_is_batch_ordered(self, repo):
+    def test_timeline_is_batch_ordered(self, repo, tmp_path):
         for b in [5, 1, 3]:
             repo.log_drift_run(
                 batch_index=b, model_version_id=None, n_features_tested=1,
@@ -116,42 +121,42 @@ class TestDriftRunLogging:
 
 
 class TestTemporalSplit:
-    def test_validation_slice_is_the_chronological_tail(self):
+    def test_validation_slice_is_the_chronological_tail(self, tmp_path):
         """The split must not shuffle -- that would leak the future."""
         df = _synthetic(2000)
         res = train_model(
             df[FEATURES], df[TARGET], version=1,
-            artifact_dir="/tmp/dg_test_artifacts", log_to_mlflow=False,
+            artifact_dir=str(tmp_path), log_to_mlflow=False,
         )
         # 80% of 2000 = 1600 training rows.
         assert res.n_train_rows == 1600
         assert 0.0 <= res.val_accuracy <= 1.0
 
-    def test_tiny_window_raises(self):
+    def test_tiny_window_raises(self, tmp_path):
         df = _synthetic(20)
         with pytest.raises(ValueError, match="too small"):
             train_model(df[FEATURES].head(5), df[TARGET].head(5), version=1,
-                        artifact_dir="/tmp/dg_test_artifacts", log_to_mlflow=False)
+                        artifact_dir=str(tmp_path), log_to_mlflow=False)
 
 
 class TestMonitorLoop:
-    def test_healthy_stream_does_not_retrain(self, repo):
+    def test_healthy_stream_does_not_retrain(self, repo, tmp_path):
         df = _synthetic(9000)
         batches = make_batches(df, batch_size=1000)
         mon = DriftMonitor(repo, MonitorConfig(log_to_mlflow=False,
-                                               artifact_dir="/tmp/dg_test_artifacts"))
+                                               artifact_dir=str(tmp_path)))
         mon.fit_initial(batches[:3])
 
         outcomes = [mon.process(b) for b in batches[3:6]]
         # Same distribution throughout, so the drift gate should stay shut.
         assert all(not o.dataset_drift_detected for o in outcomes)
 
-    def test_concept_inversion_triggers_retrain(self, repo):
+    def test_concept_inversion_triggers_retrain(self, repo, tmp_path):
         """Flip the label relationship mid-stream; the loop must react."""
         df = _synthetic(9000, shift_at=4000)
         batches = make_batches(df, batch_size=1000)
         mon = DriftMonitor(repo, MonitorConfig(log_to_mlflow=False,
-                                               artifact_dir="/tmp/dg_test_artifacts"))
+                                               artifact_dir=str(tmp_path)))
         mon.fit_initial(batches[:3])
 
         outcomes = [mon.process(b) for b in batches[3:]]
@@ -159,18 +164,18 @@ class TestMonitorLoop:
             "label inversion produced no retrain trigger"
         )
 
-    def test_process_before_fit_raises(self, repo):
+    def test_process_before_fit_raises(self, repo, tmp_path):
         df = _synthetic(3000)
         batches = make_batches(df, batch_size=1000)
         mon = DriftMonitor(repo, MonitorConfig(log_to_mlflow=False))
         with pytest.raises(RuntimeError, match="fit_initial"):
             mon.process(batches[0])
 
-    def test_cooldown_suppresses_consecutive_retrains(self, repo):
+    def test_cooldown_suppresses_consecutive_retrains(self, repo, tmp_path):
         df = _synthetic(12000, shift_at=4000)
         batches = make_batches(df, batch_size=1000)
         cfg = MonitorConfig(
-            log_to_mlflow=False, artifact_dir="/tmp/dg_test_artifacts",
+            log_to_mlflow=False, artifact_dir=str(tmp_path),
             min_batches_between_retrains=5,
         )
         mon = DriftMonitor(repo, cfg)
@@ -181,11 +186,11 @@ class TestMonitorLoop:
         gaps = [b - a for a, b in zip(fired, fired[1:])]
         assert all(g >= 5 for g in gaps), f"cool-down violated: {fired}"
 
-    def test_history_window_is_bounded(self, repo):
+    def test_history_window_is_bounded(self, repo, tmp_path):
         df = _synthetic(12000)
         batches = make_batches(df, batch_size=1000)
         cfg = MonitorConfig(log_to_mlflow=False,
-                            artifact_dir="/tmp/dg_test_artifacts",
+                            artifact_dir=str(tmp_path),
                             retrain_window_batches=4)
         mon = DriftMonitor(repo, cfg)
         mon.fit_initial(batches[:3])

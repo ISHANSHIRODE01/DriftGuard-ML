@@ -9,6 +9,8 @@ selects the backend; nothing else in the codebase needs to know which is live.
 from __future__ import annotations
 
 import datetime as dt
+from src.artifacts import verified
+from src.db.models import Decision
 import os
 from contextlib import contextmanager
 from typing import Iterable, Iterator, Optional
@@ -93,12 +95,17 @@ class DriftRepository:
             incumbent = s.execute(
                 select(ModelVersion).where(ModelVersion.is_champion.is_(True))
             ).scalars().all()
-            for old in incumbent:
-                old.is_champion = False
+
 
             new = s.get(ModelVersion, model_id)
             if new is None:
                 raise ValueError(f"model_version id={model_id} does not exist")
+            verified(new, load=True)
+            for old in incumbent:
+                old.is_champion = False
+            s.flush()
+            s.add(Decision(previous=incumbent[0].version if incumbent else None,
+                           version=new.version, reason=reason))
             new.is_champion = True
             new.promoted_at = dt.datetime.now(dt.timezone.utc)
             new.promotion_reason = reason[:256]

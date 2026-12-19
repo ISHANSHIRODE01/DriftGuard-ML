@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from src.artifacts import sign
 import joblib
 import numpy as np
 import pandas as pd
@@ -76,6 +77,8 @@ def train_model(
         random_state=random_state,
         class_weight="balanced_subsample",
     )
+    if y_tr.nunique() != 2:
+        raise ValueError("Training split requires both classes")
     model.fit(X_tr, y_tr)
 
     pred = model.predict(X_val)
@@ -91,7 +94,9 @@ def train_model(
     artifact_dir = Path(artifact_dir)
     artifact_dir.mkdir(parents=True, exist_ok=True)
     artifact_path = artifact_dir / f"model_v{version}.joblib"
-    joblib.dump(model, artifact_path)
+    with artifact_path.open("xb") as output:
+        joblib.dump(model, output)
+    sign(artifact_path, version, len(X_tr))
 
     run_id = None
     if log_to_mlflow and _MLFLOW:
