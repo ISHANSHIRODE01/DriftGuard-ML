@@ -1,0 +1,438 @@
+{
+  "timeline": [
+    {
+      "batch_index": 3,
+      "n_features_drifted": 1,
+      "drift_share": 0.2,
+      "dataset_drift_detected": false,
+      "batch_accuracy": 0.7729166666666667,
+      "batch_f1": 0.6969416126042632,
+      "retrain_triggered": true,
+      "trigger_reason": "accuracy dropped 0.082 below baseline -> challenger started | v2 awaiting second batch",
+      "model_version_id": 1
+    },
+    {
+      "batch_index": 4,
+      "n_features_drifted": 2,
+      "drift_share": 0.4,
+      "dataset_drift_detected": false,
+      "batch_accuracy": 0.78125,
+      "batch_f1": 0.7096774193548387,
+      "retrain_triggered": false,
+      "trigger_reason": "accuracy dropped 0.074 below baseline; suppressed by cool-down | v2 batch 4 accuracy gain lower bound 0.00000 rejected",
+      "model_version_id": 1
+    },
+    {
+      "batch_index": 5,
+      "n_features_drifted": 2,
+      "drift_share": 0.4,
+      "dataset_drift_detected": false,
+      "batch_accuracy": 0.7229166666666667,
+      "batch_f1": 0.7164179104477612,
+      "retrain_triggered": true,
+      "trigger_reason": "accuracy dropped 0.132 below baseline -> challenger started | v3 awaiting second batch",
+      "model_version_id": 1
+    },
+    {
+      "batch_index": 6,
+      "n_features_drifted": 2,
+      "drift_share": 0.4,
+      "dataset_drift_detected": false,
+      "batch_accuracy": 0.7263888888888889,
+      "batch_f1": 0.714078374455733,
+      "retrain_triggered": false,
+      "trigger_reason": "accuracy dropped 0.129 below baseline; suppressed by cool-down | v3 batch 6 accuracy gain lower bound 0.01285 promoted",
+      "model_version_id": 1
+    },
+    {
+      "batch_index": 7,
+      "n_features_drifted": 2,
+      "drift_share": 0.4,
+      "dataset_drift_detected": false,
+      "batch_accuracy": 0.7458333333333333,
+      "batch_f1": 0.7153965785381027,
+      "retrain_triggered": false,
+      "trigger_reason": "healthy",
+      "model_version_id": 3
+    },
+    {
+      "batch_index": 8,
+      "n_features_drifted": 2,
+      "drift_share": 0.4,
+      "dataset_drift_detected": false,
+      "batch_accuracy": 0.7243055555555555,
+      "batch_f1": 0.737953795379538,
+      "retrain_triggered": false,
+      "trigger_reason": "healthy",
+      "model_version_id": 3
+    },
+    {
+      "batch_index": 9,
+      "n_features_drifted": 2,
+      "drift_share": 0.4,
+      "dataset_drift_detected": false,
+      "batch_accuracy": 0.7895833333333333,
+      "batch_f1": 0.7997356245869134,
+      "retrain_triggered": false,
+      "trigger_reason": "healthy",
+      "model_version_id": 3
+    },
+    {
+      "batch_index": 10,
+      "n_features_drifted": 2,
+      "drift_share": 0.4,
+      "dataset_drift_detected": false,
+      "batch_accuracy": 0.7472222222222222,
+      "batch_f1": 0.6479690522243714,
+      "retrain_triggered": false,
+      "trigger_reason": "healthy",
+      "model_version_id": 3
+    },
+    {
+      "batch_index": 11,
+      "n_features_drifted": 2,
+      "drift_share": 0.4,
+      "dataset_drift_detected": false,
+      "batch_accuracy": 0.6888888888888889,
+      "batch_f1": 0.5564356435643565,
+      "retrain_triggered": true,
+      "trigger_reason": "accuracy dropped 0.072 below baseline -> challenger started | v4 awaiting second batch",
+      "model_version_id": 3
+    },
+    {
+      "batch_index": 12,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.7958333333333333,
+      "batch_f1": 0.7210626185958254,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (5/5 features); suppressed by cool-down | v4 batch 12 accuracy gain lower bound 0.00069 promoted",
+      "model_version_id": 3
+    },
+    {
+      "batch_index": 13,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6506944444444445,
+      "batch_f1": 0.45027322404371584,
+      "retrain_triggered": true,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.082 below baseline -> challenger started | v5 awaiting second batch",
+      "model_version_id": 4
+    },
+    {
+      "batch_index": 14,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6972222222222222,
+      "batch_f1": 0.21299638989169675,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (5/5 features); suppressed by cool-down | v5 batch 14 accuracy gain lower bound 0.03542 promoted",
+      "model_version_id": 4
+    },
+    {
+      "batch_index": 15,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.7131944444444445,
+      "batch_f1": 0.4396200814111262,
+      "retrain_triggered": true,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.107 below baseline -> challenger started | v6 awaiting second batch",
+      "model_version_id": 5
+    },
+    {
+      "batch_index": 16,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.7152777777777778,
+      "batch_f1": 0.41260744985673353,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.105 below baseline; suppressed by cool-down | v6 batch 16 accuracy gain lower bound -0.04236 rejected",
+      "model_version_id": 5
+    },
+    {
+      "batch_index": 17,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6875,
+      "batch_f1": 0.4791666666666667,
+      "retrain_triggered": true,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.133 below baseline -> challenger started | v7 awaiting second batch",
+      "model_version_id": 5
+    },
+    {
+      "batch_index": 18,
+      "n_features_drifted": 4,
+      "drift_share": 0.8,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6979166666666666,
+      "batch_f1": 0.5106861642294713,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (4/5 features); accuracy dropped 0.123 below baseline; suppressed by cool-down | v7 batch 18 accuracy gain lower bound -0.00347 rejected",
+      "model_version_id": 5
+    },
+    {
+      "batch_index": 19,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.66875,
+      "batch_f1": 0.20100502512562815,
+      "retrain_triggered": true,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.152 below baseline -> challenger started | v8 awaiting second batch",
+      "model_version_id": 5
+    },
+    {
+      "batch_index": 20,
+      "n_features_drifted": 4,
+      "drift_share": 0.8,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6388888888888888,
+      "batch_f1": 0.11564625850340136,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (4/5 features); accuracy dropped 0.182 below baseline; suppressed by cool-down | v8 batch 20 accuracy gain lower bound -0.03094 rejected",
+      "model_version_id": 5
+    },
+    {
+      "batch_index": 21,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6416666666666667,
+      "batch_f1": 0.2085889570552147,
+      "retrain_triggered": true,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.179 below baseline -> challenger started | v9 awaiting second batch",
+      "model_version_id": 5
+    },
+    {
+      "batch_index": 22,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6013888888888889,
+      "batch_f1": 0.15339233038348082,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.219 below baseline; suppressed by cool-down | v9 batch 22 accuracy gain lower bound 0.02603 promoted",
+      "model_version_id": 5
+    },
+    {
+      "batch_index": 23,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.7034722222222223,
+      "batch_f1": 0.5734265734265734,
+      "retrain_triggered": true,
+      "trigger_reason": "dataset drift (5/5 features) -> challenger started | v10 awaiting second batch",
+      "model_version_id": 9
+    },
+    {
+      "batch_index": 24,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6506944444444445,
+      "batch_f1": 0.5241248817407758,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.067 below baseline; suppressed by cool-down | v10 batch 24 accuracy gain lower bound -0.06042 rejected",
+      "model_version_id": 9
+    },
+    {
+      "batch_index": 25,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.7041666666666667,
+      "batch_f1": 0.636518771331058,
+      "retrain_triggered": true,
+      "trigger_reason": "dataset drift (5/5 features) -> challenger started | v11 awaiting second batch",
+      "model_version_id": 9
+    },
+    {
+      "batch_index": 26,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.5847222222222223,
+      "batch_f1": 0.6582857142857143,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.133 below baseline; suppressed by cool-down | v11 batch 26 accuracy gain lower bound -0.10591 rejected",
+      "model_version_id": 9
+    },
+    {
+      "batch_index": 27,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6472222222222223,
+      "batch_f1": 0.7517106549364614,
+      "retrain_triggered": true,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.070 below baseline -> challenger started | v12 awaiting second batch",
+      "model_version_id": 9
+    },
+    {
+      "batch_index": 28,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.70625,
+      "batch_f1": 0.7866868381240545,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (5/5 features); suppressed by cool-down | v12 batch 28 accuracy gain lower bound -0.01736 rejected",
+      "model_version_id": 9
+    },
+    {
+      "batch_index": 29,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.7,
+      "batch_f1": 0.7464788732394366,
+      "retrain_triggered": true,
+      "trigger_reason": "dataset drift (5/5 features) -> challenger started | v13 awaiting second batch",
+      "model_version_id": 9
+    },
+    {
+      "batch_index": 30,
+      "n_features_drifted": 5,
+      "drift_share": 1.0,
+      "dataset_drift_detected": true,
+      "batch_accuracy": 0.6277777777777778,
+      "batch_f1": 0.6674937965260546,
+      "retrain_triggered": false,
+      "trigger_reason": "dataset drift (5/5 features); accuracy dropped 0.090 below baseline; suppressed by cool-down | v13 batch 30 accuracy gain lower bound 0.04444 promoted",
+      "model_version_id": 9
+    }
+  ],
+  "features": [
+    {
+      "feature": "nswprice",
+      "times_drifted": 28,
+      "n": 28,
+      "drift_rate": 1.0
+    },
+    {
+      "feature": "nswdemand",
+      "times_drifted": 25,
+      "n": 28,
+      "drift_rate": 0.893
+    },
+    {
+      "feature": "vicprice",
+      "times_drifted": 19,
+      "n": 28,
+      "drift_rate": 0.679
+    },
+    {
+      "feature": "vicdemand",
+      "times_drifted": 19,
+      "n": 28,
+      "drift_rate": 0.679
+    },
+    {
+      "feature": "transfer",
+      "times_drifted": 19,
+      "n": 28,
+      "drift_rate": 0.679
+    }
+  ],
+  "models": [
+    {
+      "version": 1,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.8553240740740741,
+      "val_f1": 0.6648793565683646,
+      "is_champion": false
+    },
+    {
+      "version": 2,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.8553240740740741,
+      "val_f1": 0.6648793565683646,
+      "is_champion": false
+    },
+    {
+      "version": 3,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.7611111111111111,
+      "val_f1": 0.7417417417417418,
+      "is_champion": false
+    },
+    {
+      "version": 4,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.7326388888888888,
+      "val_f1": 0.5549132947976878,
+      "is_champion": false
+    },
+    {
+      "version": 5,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.8206018518518519,
+      "val_f1": 0.747557003257329,
+      "is_champion": false
+    },
+    {
+      "version": 6,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.7378472222222222,
+      "val_f1": 0.5665071770334928,
+      "is_champion": false
+    },
+    {
+      "version": 7,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.7118055555555556,
+      "val_f1": 0.4724576271186441,
+      "is_champion": false
+    },
+    {
+      "version": 8,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.7922453703703703,
+      "val_f1": 0.7648984937786509,
+      "is_champion": false
+    },
+    {
+      "version": 9,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.7175925925925926,
+      "val_f1": 0.49794238683127573,
+      "is_champion": false
+    },
+    {
+      "version": 10,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.703125,
+      "val_f1": 0.6550100874243443,
+      "is_champion": false
+    },
+    {
+      "version": 11,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.7065972222222222,
+      "val_f1": 0.6252771618625277,
+      "is_champion": false
+    },
+    {
+      "version": 12,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.6024305555555556,
+      "val_f1": 0.653555219364599,
+      "is_champion": false
+    },
+    {
+      "version": 13,
+      "algorithm": "RandomForestClassifier",
+      "val_accuracy": 0.8605324074074074,
+      "val_f1": 0.8798004987531172,
+      "is_champion": true
+    }
+  ],
+  "fixed_share": 1.0
+}

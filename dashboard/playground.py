@@ -1,6 +1,8 @@
 """Interactive ELEC2 scenarios. Previews never create pending observations."""
 from pathlib import Path
 
+from dashboard.demo import preview
+
 import httpx
 import streamlit as st
 
@@ -62,12 +64,16 @@ def playground(api, headers, dark):
     record = {k:st.session_state[k] for k in FIELDS}
     sample = next((k for k,v in SAMPLES.items() if tuple(record.values()) == v), "Custom")
     with right:
-        if run or "result" not in st.session_state or st.session_state.get("sample"):
+        if run or st.session_state.get("source") != api or "result" not in st.session_state or st.session_state.get("sample"):
             st.session_state.sample = None
             try:
-                response = httpx.post(api+"/predict?preview=true", json={"records":[record]},
-                                      headers=headers, timeout=12)
-                data = response.raise_for_status().json()
+                if api is None:
+                    data = preview(record)
+                else:
+                    response = httpx.post(api+"/predict?preview=true", json={"records":[record]},
+                                          headers=headers, timeout=12)
+                    data = response.raise_for_status().json()
+                st.session_state.source = api
                 st.session_state.result = (record, sample, data)
             except httpx.HTTPError:
                 st.session_state.pop("result", None)
@@ -88,4 +94,4 @@ def playground(api, headers, dark):
         with st.container(border=True, key="explain"):
             st.markdown("**How to read this**")
             st.write("The percentage is the model’s estimated chance of the selected direction. It doesn’t say how much the price will change.")
-            st.caption("Sandbox prediction · Uses the active model without adding to live results.")
+            st.caption("Demo prediction using the saved ELEC2 model." if api is None else "Sandbox prediction · Uses the active model without adding to live results.")

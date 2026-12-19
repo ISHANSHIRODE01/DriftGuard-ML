@@ -108,3 +108,19 @@ services. This writes one prediction. Back up the database and artifact store
 before migration. Schema downgrade via `python -m alembic downgrade base`
 removes the operational tables and their contents. Model rollback is separate.
 The previous Render template lacks the required initialization and storage.
+
+## Standalone dashboard
+
+Run Streamlit from the repository root with
+`streamlit run dashboard/app.py`. The legacy Render entry point
+`dashboard/dashboard.py` also works. Without a reachable monitoring service
+the dashboard displays a labeled ELEC2 demo. It evaluates custom inputs
+using saved numeric trees in `dashboard/forest.npz` and reads historical
+metrics from `dashboard/benchmark.json`. Live results and rollback require
+a connection. The dashboard does not need database credentials.
+
+For connected mode set `DG_API_URL` to the running API base URL and
+`DG_API_KEY` to its matching client key. Check Live for connection errors.
+To regenerate the demo from a verified ELEC2 benchmark registry, run
+`python -m scripts.export_demo` with its database and signing key configured.
+Only use a registry approved for public distribution.

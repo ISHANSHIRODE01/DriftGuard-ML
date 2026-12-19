@@ -1,4 +1,5 @@
 """Beginner-friendly overview of the ELEC2 benchmark and live predictions."""
+import json
 import os
 import sys
 from pathlib import Path
@@ -9,17 +10,12 @@ import plotly.graph_objects as go
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.db.repository import DriftRepository
+
 
 st.set_page_config(page_title="DriftGuard | Model overview", page_icon=":material/monitoring:", layout="wide")
 from dashboard.playground import header, playground
 
 dark = header()
-@st.cache_resource
-def get_repo(url):
-    return DriftRepository(url)
-
-
 def percent(value):
     return "—" if pd.isna(value) else f"{value:.1%}"
 
@@ -46,22 +42,45 @@ def chart(frame, field, label, color, bars=False):
     st.plotly_chart(fig, width="stretch", config={"displayModeBar":False, "scrollZoom":False})
 
 
-api = os.getenv("DG_API_URL", "http://127.0.0.1:8011")
-headers = {"X-API-Key": os.getenv("DG_API_KEY", "")}
-try:
-    state = httpx.get(api + "/operations", headers=headers, timeout=8).raise_for_status().json()
-except httpx.HTTPError:
-    st.error("Monitoring is unavailable. Check the API connection and access key, then refresh.")
-    st.stop()
+def monitoring(url, headers):
+    if not headers["X-API-Key"]:
+        return None, "DG_API_KEY is missing."
+    try:
+        with httpx.Client(base_url=url, headers=headers, timeout=6) as client:
+            def fetch(path):
+                return client.get(path).raise_for_status().json()
 
-try:
-    repo = get_repo(os.getenv("DATABASE_URL"))
-    timeline = pd.DataFrame(repo.timeline())
-    models = pd.DataFrame(repo.model_history())
-    features = pd.DataFrame(repo.most_drifted_features())
-except Exception:
-    st.error("Could not load the experiment history. Check the database connection and refresh.")
-    st.stop()
+            state = fetch("/operations")
+            if not {"alerts", "fixed_share", "sha256", "pending", "oldest_pending",
+                    "latest_label", "outcomes", "history"}.issubset(state):
+                return None, "Unexpected monitoring response. Check DG_API_URL."
+            return dict(state=state, timeline=fetch("/monitoring/timeline")["timeline"],
+                        models=fetch("/models")["models"],
+                        features=fetch("/monitoring/features")["features"]), None
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        if code in (401,403):
+            return None, "The API rejected DG_API_KEY."
+        return None, f"Monitoring returned HTTP {code}. Check the API service."
+    except httpx.TimeoutException:
+        return None, "The API timed out. Retry when the service is ready."
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
+        return None, "Check DG_API_URL and whether the API is running."
+
+
+api = os.getenv("DG_API_URL", "").strip().rstrip("/")
+headers = {"X-API-Key": os.getenv("DG_API_KEY", "")}
+bundle, reason = monitoring(api, headers) if api else (None, "DG_API_URL is missing.")
+demo = bundle is None
+if demo:
+    bundle = json.loads(Path(__file__).with_name("benchmark.json").read_text(encoding="utf8"))
+    state = {"fixed_share": bundle["fixed_share"]}
+    st.html('<div class="demo-note"><b>Demo mode</b> &nbsp; Predictions use a saved model. History shows the ELEC2 benchmark. Live monitoring is offline.</div>')
+else:
+    state = bundle["state"]
+timeline = pd.DataFrame(bundle["timeline"])
+models = pd.DataFrame(bundle["models"])
+features = pd.DataFrame(bundle["features"])
 
 guidance = {
     "Missing or invalid champion": "**Model verification failed.** Check the model file in Models before relying on predictions.",
@@ -70,9 +89,11 @@ guidance = {
 }
 try_it, overview, drift, live, registry = st.tabs(["Predict", "History", "Drift", "Live", "Models"])
 with try_it:
-    playground(api, headers, dark)
+    playground(None if demo else api, headers, dark)
 
 def alerts():
+    if demo:
+        return
     for alert in state["alerts"]:
         st.warning(guidance.get(alert, alert), icon=":material/warning:")
     if not state["alerts"]:
@@ -96,7 +117,8 @@ with overview:
         metric(a, "Correct predictions", percent(last.batch_accuracy), change)
         metric(b, "Inputs that changed", percent(last.drift_share),
                f"{int(last.n_features_drifted)} inputs shifted from the training data")
-        metric(c, "Current model", version, "Model file verified" if state["sha256"] else "Verification needed")
+        metric(c, "Benchmark model" if demo else "Current model", version,
+               "Saved demo version" if demo else ("Model file verified" if state["sha256"] else "Verification needed"))
         with st.container(border=True):
             st.subheader("Accuracy over time")
             st.caption("Higher is better. Each point shows the share of correct predictions in one test batch.")
@@ -130,24 +152,31 @@ with drift:
             st.dataframe(features, hide_index=True)
 
 with live:
-    alerts()
-    st.button("Refresh results")
-    st.subheader("Live prediction results")
-    st.write("Each prediction needs an actual outcome before we can score it. These results are separate from the historical test batches.")
-    a,b = st.columns(2)
-    metric(a, "Waiting for outcomes", state["pending"], "Oldest request · " + str(state["oldest_pending"] or "None"))
-    metric(b, "Outcomes received", sum(r["count"] for r in state["outcomes"]), "Last received · " + str(state["latest_label"] or "None"))
-    st.caption("All times are UTC.")
-    if state["outcomes"]:
-        outcomes = pd.DataFrame(state["outcomes"])
-        outcomes["accuracy"] = outcomes.accuracy.map(percent)
-        st.dataframe(outcomes.rename(columns={"version":"Model version","count":"Scored predictions","accuracy":"Accuracy"}), hide_index=True)
+    if demo:
+        st.subheader("Live monitoring is offline")
+        st.write(reason)
+        st.caption("The dashboard needs a running DriftGuard API, its base URL and a matching API key. Demo predictions stay separate.")
+        st.button("Retry connection")
     else:
-        st.info("No outcomes received yet. Accuracy will appear here once results arrive.")
+        alerts()
+        st.button("Refresh results")
+        st.subheader("Live prediction results")
+        st.write("Each prediction needs an actual outcome before we can score it. These results are separate from the historical test batches.")
+        a,b = st.columns(2)
+        metric(a, "Waiting for outcomes", state["pending"], "Oldest request · " + str(state["oldest_pending"] or "None"))
+        metric(b, "Outcomes received", sum(r["count"] for r in state["outcomes"]), "Last received · " + str(state["latest_label"] or "None"))
+        st.caption("All times are UTC.")
+        if state["outcomes"]:
+            outcomes = pd.DataFrame(state["outcomes"])
+            outcomes["accuracy"] = outcomes.accuracy.map(percent)
+            st.dataframe(outcomes.rename(columns={"version":"Model version","count":"Scored predictions","accuracy":"Accuracy"}), hide_index=True)
+        else:
+            st.info("No outcomes received yet. Accuracy will appear here once results arrive.")
 
 with registry:
     st.subheader("Model history")
-    st.write(f"Current model **{version}** · {len(models)} versions trained")
+    label = "Saved model" if demo else "Current model"
+    st.write(f"{label} **{version}** · {len(models)} versions trained")
     if not models.empty:
         table = models[["version","algorithm","val_accuracy","val_f1","is_champion"]].copy()
         for col in ["val_accuracy","val_f1"]:
@@ -161,20 +190,21 @@ with registry:
             st.write(f"Training started {int(timeline.retrain_triggered.sum())} times.")
             events = timeline[timeline.retrain_triggered | timeline.trigger_reason.str.contains('bound', na=False)]
             st.dataframe(events[['batch_index','n_features_drifted','batch_accuracy','trigger_reason']], hide_index=True)
-    with st.expander("Model file verification and change log"):
-        st.write("Verified file fingerprint (SHA-256)")
-        st.code(state["sha256"] or "Unavailable")
-        st.dataframe(state["history"], hide_index=True)
-    with st.expander("Admin · Restore a previous model"):
-        st.warning("Restoring a version changes the model used for future predictions.")
-        with st.form("rollback", clear_on_submit=True):
-            target = st.number_input("Previously active version", min_value=1, step=1)
-            reason = st.text_input("Reason")
-            secret = st.text_input("Operator key", type="password")
-            if st.form_submit_button("Restore model"):
-                try:
-                    httpx.post(api + "/rollback", headers={**headers, "X-Admin-Key": secret},
-                               json={"version":target,"reason":reason}).raise_for_status()
-                    st.rerun()
-                except httpx.HTTPError:
-                    st.error("Restore failed. Check the operator key, reason, version and model file.")
+    if not demo:
+        with st.expander("Model file verification and change log"):
+            st.write("Verified file fingerprint (SHA-256)")
+            st.code(state["sha256"] or "Unavailable")
+            st.dataframe(state["history"], hide_index=True)
+        with st.expander("Admin · Restore a previous model"):
+            st.warning("Restoring a version changes the model used for future predictions.")
+            with st.form("rollback", clear_on_submit=True):
+                target = st.number_input("Previously active version", min_value=1, step=1)
+                reason = st.text_input("Reason")
+                secret = st.text_input("Operator key", type="password")
+                if st.form_submit_button("Restore model"):
+                    try:
+                        httpx.post(api + "/rollback", headers={**headers, "X-Admin-Key": secret},
+                                   json={"version":target,"reason":reason}).raise_for_status()
+                        st.rerun()
+                    except httpx.HTTPError:
+                        st.error("Restore failed. Check the operator key, reason, version and model file.")
