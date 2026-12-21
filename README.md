@@ -140,3 +140,19 @@ and the model runtime compatible across deploys. Older registries require
 the original signed files for the initial archive backfill. A missing or
 invalid archive without valid source files requires recovery from backup.
 SQLite deployments still require persistent local model storage.
+
+## Interrupted benchmark recovery
+
+Bootstrap checks for consecutive batch indices 3 through 30. With a partial
+standard ELEC2 run, it restores the promoted forest, its reference window,
+the cooldown and any pending two-batch comparison. It continues at the first
+missing batch and verifies completeness before starting the API. Keep the
+same dataset, model settings, signing key and artifact directory. Conflicting
+scores, unexpected promotions or gaps need operator review. Do not reset the
+registry. Recovery updates database metrics, not local CSV/JSON reports.
+
+In connected mode, Predict previews are read-only. Save prediction scores the
+inputs again with the active model and creates a pending observation. Use Live
+in the same browser session to submit the verified outcome. The shared metrics
+include user submissions. These labels do not trigger benchmark retraining.
+Keep the prediction ID for API-based outcome submission after closing the tab.

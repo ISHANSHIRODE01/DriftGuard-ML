@@ -197,3 +197,51 @@ class TestMonitorLoop:
         for b in batches[3:]:
             mon.process(b)
             assert len(mon.history) <= 4
+
+
+def test_restart_during_challenger_and_atomic_failure(repo, tmp_path, monkeypatch):
+    from src.pipeline.recovery import resume
+    from src.db.models import BaselineCheck, PredictionBatch
+
+    monkeypatch.setenv("DG_ARTIFACTS", str(tmp_path))
+    batches = make_batches(_synthetic(5000, shift_at=3000), batch_size=1000)
+    mon = DriftMonitor(repo, MonitorConfig(log_to_mlflow=False, artifact_dir=str(tmp_path)))
+    mon.fit_initial(batches[:3])
+    mon.process(batches[3])
+    assert mon.pending
+    for ext in ("joblib", "json"):
+        (tmp_path / f"model_v2.{ext}").unlink()
+    with monkeypatch.context() as patch:
+        def interrupt(**kwargs):
+            raise RuntimeError("interrupted")
+        patch.setattr(repo, "log_drift_run", interrupt)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            resume(repo, batches)
+    with repo.session() as session:
+        assert session.get(BaselineCheck, 4) is None
+        assert session.query(PredictionBatch).count() == 1
+    resume(repo, batches)
+    resume(repo, batches)
+    assert [r["batch_index"] for r in repo.timeline()] == [3, 4]
+    assert len(repo.model_history()) == 2
+
+
+
+def test_restart_after_uncommitted_model_file(repo, tmp_path, monkeypatch):
+    from src.pipeline.recovery import resume
+
+    monkeypatch.setenv("DG_ARTIFACTS", str(tmp_path))
+    batches = make_batches(_synthetic(4000, shift_at=3000), batch_size=1000)
+    mon = DriftMonitor(repo, MonitorConfig(log_to_mlflow=False, artifact_dir=str(tmp_path)))
+    mon.fit_initial(batches[:3])
+    with monkeypatch.context() as patch:
+        def interrupt(**kwargs):
+            raise RuntimeError("interrupted")
+        patch.setattr(repo, "log_drift_run", interrupt)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            mon.process(batches[3])
+    assert repo.next_version() == 2
+    resume(repo, batches)
+    assert len(repo.timeline()) == 1
+    assert repo.next_version() == 3
+    assert len(list(tmp_path.glob("uncommitted-*/model_v2.joblib"))) == 1

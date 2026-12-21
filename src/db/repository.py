@@ -13,6 +13,7 @@ from src.artifacts import verified
 from src.db.models import Decision
 import os
 from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Iterable, Iterator, Optional
 
 from sqlalchemy import create_engine, select
@@ -39,6 +40,7 @@ class DriftRepository:
     """Transaction-scoped data access for the monitoring store."""
 
     def __init__(self, url: Optional[str] = None):
+        self._transaction = ContextVar("batch_session", default=None)
         self.engine = get_engine(url)
         self._Session = sessionmaker(bind=self.engine, expire_on_commit=False)
 
@@ -49,7 +51,22 @@ class DriftRepository:
         Base.metadata.drop_all(self.engine)
 
     @contextmanager
+    def atomic_batch(self):
+        """Commit a training step, model decision and all metrics together."""
+        with self._Session.begin() as session:
+            token = self._transaction.set(session)
+            try:
+                yield
+            finally:
+                self._transaction.reset(token)
+
+    @contextmanager
     def session(self) -> Iterator[Session]:
+        active = self._transaction.get()
+        if active is not None:
+            yield active
+            active.flush()
+            return
         s = self._Session()
         try:
             yield s
@@ -189,6 +206,12 @@ class DriftRepository:
         mean_latency_ms: Optional[float] = None,
     ) -> None:
         with self.session() as s:
+            existing = s.scalar(select(PredictionBatch).where(PredictionBatch.batch_index == batch_index))
+            if existing is not None:
+                if (existing.model_version_id, existing.n_rows, existing.accuracy, existing.f1) != (
+                        model_version_id, n_rows, accuracy, f1):
+                    raise ValueError("Conflicting partial batch scores")
+                return
             s.add(
                 PredictionBatch(
                     batch_index=batch_index,

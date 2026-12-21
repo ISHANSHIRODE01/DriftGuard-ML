@@ -94,4 +94,50 @@ def playground(api, headers, dark):
         with st.container(border=True, key="explain"):
             st.markdown("**How to read this**")
             st.write("The percentage is the model’s estimated chance of the selected direction. It doesn’t say how much the price will change.")
-            st.caption("Demo prediction using the saved ELEC2 model." if api is None else "Sandbox prediction · Uses the active model without adding to live results.")
+            if api is None:
+                st.caption("Demo prediction using the saved ELEC2 model.")
+            elif pred.get("prediction_id"):
+                if pred["prediction_id"] in st.session_state.get("my_predictions", {}):
+                    st.success("Saved. Open Live to record the actual result in this session.")
+                else:
+                    st.success("Prediction saved.")
+                st.code(pred["prediction_id"])
+            else:
+                st.caption("Preview only. Saving scores these inputs again with the active model and adds them to shared live results.")
+                if st.button("Save prediction", disabled=previous != record, width="stretch"):
+                    try:
+                        saved = httpx.post(api + "/predict", json={"records": [record]},
+                                           headers=headers, timeout=12).raise_for_status().json()
+                        uid = saved["predictions"][0]["prediction_id"]
+                        pending = st.session_state.setdefault("my_predictions", {})
+                        pending[uid] = (api, name, saved["model_version"])
+                        st.session_state.result = (record, sample, saved)
+                        st.rerun()
+                    except httpx.HTTPError:
+                        st.error("Save could not be confirmed. Check Live before retrying.")
+
+
+def record_outcome(api, headers):
+    pending = st.session_state.get("my_predictions", {})
+    choices = {uid: f"{name} ? v{version} ? {uid[:8]}" for uid, (host, name, version)
+               in pending.items() if host == api}
+    if "outcome_saved" in st.session_state:
+        st.success(st.session_state.pop("outcome_saved"))
+    if not choices:
+        st.caption("Save a prediction in Predict to record its outcome here. Keep this tab open until you submit it.")
+        return
+    with st.container(border=True):
+        st.subheader("Record an actual outcome")
+        uid = st.selectbox("Your saved predictions", list(choices), format_func=choices.get)
+        st.caption("Use a verified outcome only. This updates shared accuracy and cannot be edited here.")
+        label = st.radio("Where was the actual price relative to the 24-hour average?",
+                         ["Above average", "Below average"], index=None, key="label-" + uid)
+        if st.button("Submit outcome", disabled=label is None):
+            try:
+                httpx.post(api + "/labels/" + uid, headers=headers,
+                           json={"label": int(label == "Above average")}, timeout=12).raise_for_status()
+                del pending[uid]
+                st.session_state.outcome_saved = "Outcome recorded. Accuracy has been updated."
+                st.rerun()
+            except httpx.HTTPError:
+                st.error("Outcome could not be confirmed. Check the connection and whether it was already recorded.")

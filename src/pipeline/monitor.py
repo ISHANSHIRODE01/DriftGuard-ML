@@ -100,6 +100,10 @@ class DriftMonitor:
     # ------------------------------------------------------------ bootstrap
 
     def fit_initial(self, batches: list[Batch]) -> None:
+        with self.repo.atomic_batch():
+            self._fit_initial(batches)
+
+    def _fit_initial(self, batches):
         """Train the first champion and set the drift reference window."""
         X = pd.concat([b.X for b in batches], ignore_index=True)
         y = pd.concat([b.y for b in batches], ignore_index=True)
@@ -138,6 +142,10 @@ class DriftMonitor:
     # --------------------------------------------------------------- stepping
 
     def process(self, batch: Batch) -> MonitorOutcome:
+        with self.repo.atomic_batch():
+            return self._process(batch)
+
+    def _process(self, batch):
         """Run one monitoring cycle over an incoming batch."""
         if self.champion is None or self.reference is None:
             raise RuntimeError("call fit_initial() before process()")
@@ -152,8 +160,12 @@ class DriftMonitor:
         )
         self.streak = self.streak + 1 if baseline.dataset_drift_detected else 0
         with self.repo.session() as session:
-            session.add(BaselineCheck(batch=batch.index, share=baseline.drift_share,
-                                      alert=self.streak >= 2))
+            previous = session.get(BaselineCheck, batch.index)
+            if previous is None:
+                session.add(BaselineCheck(batch=batch.index, share=baseline.drift_share,
+                                          alert=self.streak >= 2))
+            elif (previous.share, previous.alert) != (baseline.drift_share, self.streak >= 2):
+                raise ValueError("Conflicting partial baseline check")
         serving_id = self.champion_id
         # 2. Observed performance of the serving model on this batch.
         perf = evaluate(self.champion, batch.X, batch.y)

@@ -21,14 +21,6 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
 
-try:  # MLflow is optional so the pipeline still runs in a bare container.
-    import mlflow
-
-    _MLFLOW = True
-except ImportError:  # pragma: no cover
-    _MLFLOW = False
-
-
 @dataclass
 class TrainResult:
     model: RandomForestClassifier
@@ -99,7 +91,7 @@ def train_model(
     sign(artifact_path, version, len(X_tr))
 
     run_id = None
-    if log_to_mlflow and _MLFLOW:
+    if log_to_mlflow:
         run_id = _log_mlflow(
             experiment, version, model, X_tr, acc, f1, auc,
             n_estimators, max_depth, artifact_path,
@@ -124,6 +116,7 @@ def _log_mlflow(
 ) -> Optional[str]:
     """Record params, metrics and feature importances for one training run."""
     try:
+        import mlflow
         mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
         mlflow.set_experiment(experiment)
         with mlflow.start_run(run_name=f"model_v{version}") as run:

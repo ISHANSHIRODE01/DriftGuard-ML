@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 st.set_page_config(page_title="DriftGuard | Model overview", page_icon=":material/monitoring:", layout="wide")
-from dashboard.playground import header, playground
+from dashboard.playground import header, playground, record_outcome
 
 dark = header()
 def percent(value):
@@ -160,6 +160,7 @@ with live:
     else:
         alerts()
         st.button("Refresh results")
+        record_outcome(api, headers)
         st.subheader("Live prediction results")
         st.write("Each prediction needs an actual outcome before we can score it. These results are separate from the historical test batches.")
         a,b = st.columns(2)

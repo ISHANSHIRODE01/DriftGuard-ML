@@ -133,3 +133,25 @@ def test_archive_restart_and_integrity(service, tmp_path, monkeypatch):
     with pytest.raises((ValueError, KeyError)):
         restore_promoted(repo)
     assert not path.exists()
+
+
+def test_dashboard_save_and_outcome(service, monkeypatch):
+    import httpx
+    from contextlib import nullcontext
+    from streamlit.testing.v1 import AppTest
+
+    client, _ = service
+    monkeypatch.setenv("DG_API_URL", "http://testserver")
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: nullcontext(client))
+    monkeypatch.setattr(httpx, "post", client.post)
+    app = AppTest.from_file("../dashboard/app.py").run(timeout=20)
+    assert not app.exception and not app.error
+    assert client.get("/operations").json()["pending"] == 0
+    next(b for b in app.button if b.label == "Save prediction").click().run()
+    assert not app.exception
+    assert client.get("/operations").json()["pending"] == 1
+    app.radio[0].set_value("Above average").run()
+    next(b for b in app.button if b.label == "Submit outcome").click().run()
+    assert not app.exception and not app.error
+    state = client.get("/operations").json()
+    assert state["pending"] == 0 and state["outcomes"][0]["count"] == 1
