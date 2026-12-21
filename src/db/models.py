@@ -24,6 +24,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     UniqueConstraint,
 )
@@ -184,3 +185,10 @@ class BaselineCheck(Base):
 Index("uq_one_champion", ModelVersion.is_champion, unique=True,
       sqlite_where=ModelVersion.is_champion.is_(True),
       postgresql_where=ModelVersion.is_champion.is_(True))
+
+
+class ModelArchive(Base):
+    __tablename__ = "model_archives"
+    model_id = Column(Integer, ForeignKey("model_versions.id"), primary_key=True)
+    manifest = Column(LargeBinary, nullable=False)
+    compressed = Column(LargeBinary, nullable=False)

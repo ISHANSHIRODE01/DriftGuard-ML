@@ -32,11 +32,14 @@ def sign(path, version, rows):
 
 def verified(model, load=False):
     path = Path(model.artifact_path)
-    meta = json.loads(path.with_suffix(".json").read_text(encoding="utf8"))
+    return verify_bytes(model, path.with_suffix(".json").read_bytes(), path.read_bytes(), load)
+
+
+def verify_bytes(model, manifest, data, load=False):
+    meta = json.loads(manifest)
     mac = meta.pop("mac")
     if not hmac.compare_digest(signature(meta), mac):
         raise ValueError("Invalid manifest")
-    data = path.read_bytes()
     if (meta["version"] != model.version or meta["schema"] != 1
             or meta["features"] != FEATURES or meta["sklearn"] != sklearn.__version__
             or meta["training_rows"] != model.n_train_rows

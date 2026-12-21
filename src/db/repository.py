@@ -26,8 +26,10 @@ DEFAULT_URL = "sqlite:///driftguard.db"
 def get_engine(url: Optional[str] = None):
     """Create an engine. Postgres in prod, SQLite for tests and local runs."""
     url = url or os.getenv("DATABASE_URL", DEFAULT_URL)
+    if url.startswith(("postgres://", "postgresql://")):
+        url = "postgresql+psycopg2://" + url.split("://", 1)[1]
     # SQLite needs check_same_thread off for the FastAPI/Streamlit threads.
-    kwargs = {"future": True}
+    kwargs = {"future": True, "pool_pre_ping": True, "hide_parameters": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
     return create_engine(url, **kwargs)
@@ -101,6 +103,9 @@ class DriftRepository:
             if new is None:
                 raise ValueError(f"model_version id={model_id} does not exist")
             verified(new, load=True)
+            if self.engine.dialect.name == "postgresql":
+                from src.db.archive import archive
+                archive(s, new)
             for old in incumbent:
                 old.is_champion = False
             s.flush()

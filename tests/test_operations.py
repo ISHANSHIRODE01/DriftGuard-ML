@@ -109,3 +109,27 @@ def test_preview_does_not_create_pending_outcomes(service):
     saved = client.post("/predict", json=payload).json()["predictions"][0]
     assert prediction["probability_up"] == saved["probability_up"]
     assert prediction["prediction"] == saved["prediction"]
+
+
+def test_archive_restart_and_integrity(service, tmp_path, monkeypatch):
+    from src.db.archive import restore_promoted
+    from src.db.models import ModelArchive
+
+    client, payload = service
+    monkeypatch.setenv("DG_ARTIFACTS", str(tmp_path))
+    repo = web.repo()
+    restore_promoted(repo)
+    for path in tmp_path.glob("model_v*.*"):
+        path.unlink()
+    restore_promoted(repo)
+    assert client.get("/readyz").json()["version"] == 2
+    assert client.post("/rollback", headers={"X-Admin-Key": "test-operator"},
+                       json={"version": 1, "reason": "restore test"}).status_code == 200
+    assert client.post("/predict", json=payload).json()["model_version"] == 1
+    path = tmp_path / "model_v1.joblib"
+    path.unlink()
+    with repo.session() as session:
+        session.get(ModelArchive, 1).manifest = b"{}"
+    with pytest.raises((ValueError, KeyError)):
+        restore_promoted(repo)
+    assert not path.exists()

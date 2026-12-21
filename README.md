@@ -124,3 +124,19 @@ For connected mode set `DG_API_URL` to the running API base URL and
 To regenerate the demo from a verified ELEC2 benchmark registry, run
 `python -m scripts.export_demo` with its database and signing key configured.
 Only use a registry approved for public distribution.
+
+## PostgreSQL restart recovery
+
+Set DATABASE_URL on the API service to the private PostgreSQL URL. Start with
+`python -m scripts.bootstrap && uvicorn src.api.app:app --host 0.0.0.0 --port $PORT`.
+The first boot on an empty database trains the benchmark. Switching databases
+does not copy existing SQLite observations. Export any needed history first.
+
+PostgreSQL saves a compressed copy of each promoted model and its signed
+manifest in the promotion transaction. On subsequent starts, bootstrap
+checks these archives and restores missing serving files before readiness.
+Rejected candidates are not archived. Keep DG_SIGNING_KEY, DG_ARTIFACTS
+and the model runtime compatible across deploys. Older registries require
+the original signed files for the initial archive backfill. A missing or
+invalid archive without valid source files requires recovery from backup.
+SQLite deployments still require persistent local model storage.

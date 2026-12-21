@@ -17,6 +17,9 @@ def main():
         if not Path("data/elec2.csv").exists():
             download()
         experiment()
+    if repo.engine.dialect.name == "postgresql":
+        from src.db.archive import restore_promoted
+        restore_promoted(repo)
     verified(repo.get_champion(), load=True)
     print("Verified serving champion")
 
