@@ -20,7 +20,19 @@ The benchmark monitors drift and performance, retrains challengers and
 evaluates them on two subsequent batches. The live API records predictions
 and delayed outcomes for monitoring. Retraining runs in the benchmark.
 
-## Reproduce the current benchmark
+## Next-interval forecasting study
+
+[Methods and measured results](docs/FORECASTING.md) compare seven policies
+on two future outcomes using five chronological folds. Run
+`python -m experiments.forecast` after downloading ELEC2 with
+`python -m scripts.download_data`. The experiment writes to
+`artifacts/forecast/` and never touches the serving registry.
+
+The deployed dashboard and the results below still classify the **current**
+price relative to the prior day. They require different inputs from the
+forecasting study. The two sets of scores answer different questions.
+
+## Reproduce the current-price benchmark
 
 Use Python 3.14 from the project root. Windows PowerShell setup
 
