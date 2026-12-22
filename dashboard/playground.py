@@ -15,11 +15,11 @@ SAMPLES = {
 
 
 def header():
-    with st.container(horizontal=True, vertical_alignment="center"):
-        st.html("""<div class="brand"><svg width="34" height="34" viewBox="0 0 34 34">
-        <rect width="34" height="34" rx="10" fill="#5548ec"/>
-        <path d="M6 19h5l4-10 5 16 3-9h5" stroke="white" stroke-width="2.4" fill="none" stroke-linejoin="round"/>
-        </svg>DriftGuard</div>""", width="stretch")
+    with st.container(horizontal=True, vertical_alignment="center", key="topbar"):
+        st.html('<div class="brand"><span class="mark"></span>DriftGuard</div>', width="content")
+        section = st.segmented_control("Workspace", ["Electricity demo", "Compare CSVs"],
+                                       default="Electricity demo", label_visibility="collapsed",
+                                       key="workspace_choice")
         choice = st.segmented_control("Theme", ["Light", "Dark"], default="Light",
                                       selection_mode="single", label_visibility="collapsed",
                                       key="theme_choice")
@@ -28,7 +28,9 @@ def header():
     dark = st.session_state.get("palette") == "Dark"
     css = Path(__file__).with_name("style.css").read_text(encoding="utf-8-sig")
     st.html("<style>" + css.replace("MODE", "dark" if dark else "light") + "</style>")
-    return dark
+    if section:
+        st.session_state.current_workspace = section
+    return dark, st.session_state.get("current_workspace", "Electricity demo")
 
 
 def load_sample(name):
@@ -39,20 +41,20 @@ def load_sample(name):
 def playground(api, headers, dark):
     if "nswprice" not in st.session_state:
         load_sample("Morning")
-    st.html("""<div class="intro"><small>ELEC2 &nbsp; / &nbsp; ELECTRICITY MARKET</small>
-    <h1>Explore a price prediction</h1>
-    Pick a sample or edit the inputs to see how the model classifies the New South Wales price.</div>""")
-    left, right = st.columns([1.18, 1], gap="medium")
-    with left, st.container(border=True, key="inputs"):
-        st.subheader("Market inputs")
-        with st.container(horizontal=True, gap="small"):
+    st.html("""<div class="intro"><small>ELEC2 &nbsp; / &nbsp; NEW SOUTH WALES</small>
+    <h1>Electricity price classification</h1>
+    Choose a sample or enter market data to see where the current price falls relative to its 24-hour average.</div>""")
+    left, right = st.columns([1.08, 1], gap="medium")
+    with left, st.container(border=True, height="stretch", key="inputs"):
+        st.html('<div class="panel-title">Market inputs</div>')
+        with st.container(horizontal=True, gap="small", key="samples"):
             for name in SAMPLES:
                 st.button(name, on_click=load_sample, args=(name,), width="stretch")
-        st.caption("Values are scaled from 0 to 1. Use the sample buttons to reset the inputs.")
+        st.caption("All market values use a scale of 0 to 1.")
         a,b = st.columns(2)
         for col, region, prefix in [(a,"New South Wales","nsw"), (b,"Victoria","vic")]:
             with col:
-                st.markdown(f"**{region}**")
+                st.html(f'<div class="region">{region}</div>')
                 for field in ("price", "demand"):
                     st.number_input(field.title(), 0., 1., step=.001 if field=="price" else .01,
                                     format="%.6f", key=prefix+field)
@@ -63,7 +65,7 @@ def playground(api, headers, dark):
         run = st.button("Run prediction", type="primary", width="stretch")
     record = {k:st.session_state[k] for k in FIELDS}
     sample = next((k for k,v in SAMPLES.items() if tuple(record.values()) == v), "Custom")
-    with right:
+    with right, st.container(key="prediction", height="stretch"):
         if run or st.session_state.get("source") != api or "result" not in st.session_state or st.session_state.get("sample"):
             st.session_state.sample = None
             try:
@@ -86,14 +88,17 @@ def playground(api, headers, dark):
         up = pred["probability_up"]
         direction = "Above average" if pred["prediction"] else "Below average"
         score = up if pred["prediction"] else 1-up
-        st.html(f"""<div class="result"><div class="tag">MODEL V{int(data['model_version'])} &nbsp; / &nbsp; {name.upper()}</div>
-        <div class="ring" style="--score:{score:.2%}"><div><strong>{score:.1%}</strong>Model probability</div></div>
-        <h2>{direction}</h2>Compared with the previous 24-hour average
+        st.html(f"""<div class="result">
+        <div class="result-head">Prediction<span>Model v{int(data['model_version'])} &nbsp; / &nbsp; {name}</span></div>
+        <div class="reading">
+          <div class="ring" style="--score:{score:.2%}"><div><strong>{score:.1%}</strong>Probability</div></div>
+          <div class="verdict"><h2>{direction}</h2>Relative to the average price over the previous 24 hours</div>
+        </div>
         <div class="split"><span>Above &nbsp; {up:.1%}</span><span>Below &nbsp; {1-up:.1%}</span></div>
         <div class="bar"><div style="width:{up:.2%}"></div></div></div>""")
-        with st.container(border=True, key="explain"):
-            st.markdown("**How to read this**")
-            st.write("The percentage is the model’s estimated chance of the selected direction. It doesn’t say how much the price will change.")
+        with st.container(border=True, height="stretch", key="explain"):
+            st.html('<div class="panel-title">How to read this</div>')
+            st.write("The percentage estimates the chance of the displayed class. It does not measure the size of a price change or forecast the next interval.")
             if api is None:
                 st.caption("Demo prediction using the saved ELEC2 model.")
             elif pred.get("prediction_id"):

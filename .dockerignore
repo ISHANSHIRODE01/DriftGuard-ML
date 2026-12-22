@@ -6,4 +6,5 @@
 !experiments/
 !scripts/
 !dashboard/
+!.streamlit/config.toml
 **/__pycache__

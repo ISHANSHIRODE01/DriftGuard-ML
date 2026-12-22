@@ -19,6 +19,7 @@ COPY src/ ./src/
 COPY experiments/ ./experiments/
 COPY scripts/ ./scripts/
 COPY dashboard/ ./dashboard/
+COPY .streamlit/config.toml ./.streamlit/config.toml
 
 EXPOSE 8000
 

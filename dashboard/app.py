@@ -15,9 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 st.set_page_config(page_title="DriftGuard | Model overview", page_icon=":material/monitoring:", layout="wide")
 from dashboard.playground import header, playground, record_outcome
 
-dark = header()
-if st.segmented_control("Workspace", ["Electricity demo", "Compare CSVs"],
-                        default="Electricity demo", label_visibility="collapsed") == "Compare CSVs":
+dark, section = header()
+if section == "Compare CSVs":
     from dashboard.workspace import workspace
     workspace(dark)
     st.stop()
@@ -28,7 +27,7 @@ def percent(value):
 
 
 def metric(column, name, value, note):
-    with column.container(border=True):
+    with column.container(border=True, height="stretch"):
         st.metric(name, value)
         st.caption(note)
 
@@ -42,11 +41,11 @@ def chart(frame, field, label, color, bars=False):
         trace = go.Scatter(**values, mode="lines+markers", line=dict(color=color, width=3),
                            marker_size=6, fill="tozeroy", fillcolor="rgba(13,148,136,.09)")
     fig = go.Figure(trace)
-    fig.update_layout(font_color="#bac7df" if dark else "#41516a", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=265, margin=dict(l=0,r=12,t=12,b=0), hovermode="closest",
+    fig.update_layout(font_color="#bac7df" if dark else "#41516a", template="plotly_dark" if dark else "plotly_white", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=320, margin=dict(l=0,r=12,t=12,b=0), hovermode="closest",
                       dragmode=False, bargap=.32)
     fig.update_yaxes(range=[0,1.04], tickformat=".0%", dtick=.25, gridcolor="rgba(130,145,163,.2)")
     fig.update_xaxes(title="Batch number", nticks=7, showgrid=False)
-    st.plotly_chart(fig, width="stretch", config={"displayModeBar":False, "scrollZoom":False})
+    st.plotly_chart(fig, theme=None, width="stretch", config={"displayModeBar":False, "scrollZoom":False})
 
 
 def monitoring(url, headers):
@@ -82,7 +81,7 @@ demo = bundle is None
 if demo:
     bundle = json.loads(Path(__file__).with_name("benchmark.json").read_text(encoding="utf8"))
     state = {"fixed_share": bundle["fixed_share"]}
-    st.html('<div class="demo-note"><b>Demo mode</b> &nbsp; Predictions use a saved model. History shows the ELEC2 benchmark. Live monitoring is offline.</div>')
+    st.html('<div class="demo-note"><b>Demo mode</b> &nbsp; Using a saved model and historical data. Live monitoring is offline.</div>')
 else:
     state = bundle["state"]
 timeline = pd.DataFrame(bundle["timeline"])
@@ -126,14 +125,17 @@ with overview:
                f"{int(last.n_features_drifted)} inputs shifted from the training data")
         metric(c, "Benchmark model" if demo else "Current model", version,
                "Saved demo version" if demo else ("Model file verified" if state["sha256"] else "Verification needed"))
-        with st.container(border=True):
+        accuracy_panel, f1_panel = st.columns(2, gap="medium")
+        with accuracy_panel.container(border=True, height="stretch", key="accuracy_chart"):
             st.subheader("Accuracy over time")
-            st.caption("Higher is better. Each point shows the share of correct predictions in one test batch.")
+            st.caption("The share of correct predictions in each test batch.")
             chart(timeline, "batch_accuracy", "Accuracy", "#0d9488")
-            st.write(f"Across **{len(timeline)} batches**, average accuracy was **{percent(timeline.batch_accuracy.mean())}**. The model used for predictions can change between batches.")
-        with st.expander("How well does the model identify above-average prices?"):
-            st.write("The F1 score balances two things — how many predictions of above-average prices were right and how many above-average prices the model caught. Higher is better.")
-            chart(timeline, "batch_f1", "F1", "#0d9488")
+            st.write(f"Across **{len(timeline)} batches**, average accuracy was **{percent(timeline.batch_accuracy.mean())}**.")
+        with f1_panel.container(border=True, height="stretch", key="f1_chart"):
+            st.subheader("Identifying above-average prices")
+            st.caption("F1 balances precision and recall for the above-average class.")
+            chart(timeline, "batch_f1", "F1", "#8073ea")
+            st.write(f"Across **{len(timeline)} batches**, average F1 was **{percent(timeline.batch_f1.mean())}**.")
 
 with drift:
     st.subheader("What changed in the data?")
@@ -144,16 +146,18 @@ with drift:
         a,b = st.columns(2)
         metric(a, "Compared with original training data", percent(state["fixed_share"]), "Share of inputs that changed in the latest batch")
         metric(b, "Compared with recent training data", percent(last.drift_share), "Uses the model that scored the latest batch")
+        counts, trend = st.columns([1,1.2], gap="medium")
         if not features.empty:
-            with st.container(border=True):
+            with counts.container(border=True, height="stretch", key="counts"):
                 st.subheader("Which inputs changed most often?")
                 st.caption("Share of monitored batches where each input changed compared with its training data.")
                 names = {"nswprice":"New South Wales price","nswdemand":"New South Wales demand",
                          "vicprice":"Victoria price","vicdemand":"Victoria demand","transfer":"Electricity transfer"}
                 for row in features.sort_values("drift_rate", ascending=False).itertuples():
                     st.progress(float(row.drift_rate), text=f"{names.get(row.feature,row.feature)} · {row.times_drifted} of {row.n} batches ({row.drift_rate:.0%})")
-        st.subheader("Share of inputs that changed over time")
-        chart(timeline, "drift_share", "Changed inputs", "#d99430", bars=True)
+        with trend.container(border=True, height="stretch", key="trend"):
+            st.subheader("Share of inputs that changed over time")
+            chart(timeline, "drift_share", "Changed inputs", "#d99430", bars=True)
         with st.expander("Technical details"):
             st.write("For numerical inputs, the detector checks both statistical significance (KS) and the size of the shift (PSI).")
             st.dataframe(features, hide_index=True)
