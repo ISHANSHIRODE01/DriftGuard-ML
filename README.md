@@ -20,6 +20,39 @@ The benchmark monitors drift and performance, retrains challengers and
 evaluates them on two subsequent batches. The live API records predictions
 and delayed outcomes for monitoring. Retraining runs in the benchmark.
 
+## Compare your CSVs
+
+Launch `streamlit run dashboard/app.py` and choose **Compare CSVs**.
+This workspace runs independently of the electricity demo and its FastAPI
+service. **Try sample data** opens a synthetic customer activity project.
+Visits and device mix shift while time spent stays relatively stable.
+
+1. Name a project and upload a reference file and a recent file. Use UTF-8,
+   comma-separated data with a header. Column order can differ.
+2. Inspect the schema and quality summary. Blank cells count as missing.
+   Check duplicate rows, constant columns, infinities and type changes.
+   Exclude IDs, names and the outcome. Use the category override for codes.
+3. Select **Compare datasets**. Choose an input to see the two distributions,
+   the reason for its status and the size of the change.
+4. Download a readable HTML report or JSON with histogram proportions.
+   Use **Manage project** to replace only the incoming data or remove the project.
+   Download first because replacement clears the current comparison.
+
+Each session holds up to five projects in server memory. Reloading, disconnecting
+or restarting the server can end the session. There is no account-based storage.
+Uploads are never written by this workspace to the shared registry or used for
+training. Use non-sensitive data. Report files can contain category values and
+column names. Limit each CSV to 2 MB, 60 columns, 20,000 rows and 200,000 cells.
+
+A flag requires both p below 0.05 and PSI at least 0.10. Numeric comparisons
+use a two-sample KS test and shared reference quantile bins (exact values for
+small discrete sets). Categorical comparisons use chi-square and category
+shares. Missing observations are excluded per feature. The report skips tests
+with fewer than 20 usable values per side, incompatible types, timestamps,
+more than 50 categories or expected category counts below five. These are
+exploratory checks without multiple-testing adjustment. They cannot establish
+a loss of accuracy or a change in the relationship between inputs and outcomes.
+
 ## Next-interval forecasting study
 
 [Methods and measured results](docs/FORECASTING.md) compare seven policies

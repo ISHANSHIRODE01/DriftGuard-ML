@@ -16,6 +16,13 @@ st.set_page_config(page_title="DriftGuard | Model overview", page_icon=":materia
 from dashboard.playground import header, playground, record_outcome
 
 dark = header()
+if st.segmented_control("Workspace", ["Electricity demo", "Compare CSVs"],
+                        default="Electricity demo", label_visibility="collapsed") == "Compare CSVs":
+    from dashboard.workspace import workspace
+    workspace(dark)
+    st.stop()
+
+
 def percent(value):
     return "—" if pd.isna(value) else f"{value:.1%}"
 
