@@ -39,10 +39,15 @@ def chart(frame, field, label, color, bars=False):
         trace = go.Bar(**values, marker_color=color)
     else:
         trace = go.Scatter(**values, mode="lines+markers", line=dict(color=color, width=3),
-                           marker_size=6, fill="tozeroy", fillcolor="rgba(13,148,136,.09)")
+                           marker_size=5, fill="tozeroy",
+                           fillcolor=f"rgba{(*bytes.fromhex(color[1:]), 0.11)}")
     fig = go.Figure(trace)
     fig.update_layout(font_color="#bac7df" if dark else "#41516a", template="plotly_dark" if dark else "plotly_white", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=320, margin=dict(l=0,r=12,t=12,b=0), hovermode="closest",
                       dragmode=False, bargap=.32)
+    if not bars:
+        fig.add_hline(y=frame[field].mean(), line_dash="dot", line_color=color,
+                      line_width=1.5, annotation_text="Average", annotation_position="top left",
+                      annotation_bgcolor="#152134" if dark else "#ffffff")
     fig.update_yaxes(range=[0,1.04], tickformat=".0%", dtick=.25, gridcolor="rgba(130,145,163,.2)")
     fig.update_xaxes(title="Batch number", nticks=7, showgrid=False)
     st.plotly_chart(fig, theme=None, width="stretch", config={"displayModeBar":False, "scrollZoom":False})
@@ -129,12 +134,12 @@ with overview:
         with accuracy_panel.container(border=True, height="stretch", key="accuracy_chart"):
             st.subheader("Accuracy over time")
             st.caption("The share of correct predictions in each test batch.")
-            chart(timeline, "batch_accuracy", "Accuracy", "#0d9488")
+            chart(timeline, "batch_accuracy", "Accuracy", "#52dfc7" if dark else "#00796c")
             st.write(f"Across **{len(timeline)} batches**, average accuracy was **{percent(timeline.batch_accuracy.mean())}**.")
         with f1_panel.container(border=True, height="stretch", key="f1_chart"):
             st.subheader("Identifying above-average prices")
             st.caption("F1 balances precision and recall for the above-average class.")
-            chart(timeline, "batch_f1", "F1", "#8073ea")
+            chart(timeline, "batch_f1", "F1", "#a99aff" if dark else "#6551d5")
             st.write(f"Across **{len(timeline)} batches**, average F1 was **{percent(timeline.batch_f1.mean())}**.")
 
 with drift:
@@ -157,7 +162,7 @@ with drift:
                     st.progress(float(row.drift_rate), text=f"{names.get(row.feature,row.feature)} · {row.times_drifted} of {row.n} batches ({row.drift_rate:.0%})")
         with trend.container(border=True, height="stretch", key="trend"):
             st.subheader("Share of inputs that changed over time")
-            chart(timeline, "drift_share", "Changed inputs", "#d99430", bars=True)
+            chart(timeline, "drift_share", "Changed inputs", "#ffbf69" if dark else "#b65c09", bars=True)
         with st.expander("Technical details"):
             st.write("For numerical inputs, the detector checks both statistical significance (KS) and the size of the shift (PSI).")
             st.dataframe(features, hide_index=True)

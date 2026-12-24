@@ -93,7 +93,7 @@ def show_report(name, report, dark, key):
         st.html('<div class="explanation">' + escape(result["explanation"]) + "</div>")
         if "labels" in result:
             fig = go.Figure()
-            for label, color in (("Reference", "#8278ff"), ("Incoming", "#16b8a4")):
+            for label, color in (("Reference", "#a99aff" if dark else "#6551d5"), ("Incoming", "#52dfc7" if dark else "#00796c")):
                 fig.add_bar(name=label, x=[escape(v) for v in result["labels"]],
                             y=result[label.lower()], marker_color=color,
                             hovertemplate="%{x}<br>%{y:.1%}<extra>"+label+"</extra>")
