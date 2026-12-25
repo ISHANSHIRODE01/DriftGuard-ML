@@ -18,7 +18,10 @@ RNG = np.random.default_rng(11)
 def repo(tmp_path):
     r = DriftRepository(f"sqlite:///{tmp_path/'test.db'}")
     r.create_schema()
-    return r
+    try:
+        yield r
+    finally:
+        r.engine.dispose()
 
 
 def _synthetic(n: int = 9000, shift_at: int | None = None) -> pd.DataFrame:

@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterable, Iterator, Optional
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, func, case
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.db.models import Base, DriftRun, FeatureDrift, ModelVersion, PredictionBatch
@@ -226,12 +226,13 @@ class DriftRepository:
 
     # --------------------------------------------------------------- queries
 
-    def timeline(self) -> list[dict]:
+    def timeline(self, limit=None) -> list[dict]:
         """Batch-ordered monitoring history -- powers the dashboard chart."""
         with self.session() as s:
-            rows = s.execute(
-                select(DriftRun).order_by(DriftRun.batch_index)
-            ).scalars().all()
+            query = select(DriftRun).order_by(DriftRun.batch_index.desc())
+            if limit is not None:
+                query = query.limit(limit)
+            rows = reversed(s.scalars(query).all())
             return [
                 {
                     "batch_index": r.batch_index,
@@ -249,20 +250,14 @@ class DriftRepository:
 
     def most_drifted_features(self, limit: int = 10) -> list[dict]:
         """Rank features by how often they tripped the drift test."""
+        shifts = func.sum(case((FeatureDrift.drift_detected, 1), else_=0))
+        name = FeatureDrift.feature_name
+        query = (select(name, shifts, func.count()).group_by(name)
+                 .order_by(shifts.desc(), name).limit(max(0, limit)))
         with self.session() as s:
-            rows = s.execute(select(FeatureDrift)).scalars().all()
-        counts: dict[str, dict] = {}
-        for r in rows:
-            e = counts.setdefault(
-                r.feature_name, {"feature": r.feature_name, "times_drifted": 0, "n": 0}
-            )
-            e["n"] += 1
-            if r.drift_detected:
-                e["times_drifted"] += 1
-        out = sorted(counts.values(), key=lambda d: -d["times_drifted"])
-        for e in out:
-            e["drift_rate"] = round(e["times_drifted"] / e["n"], 3) if e["n"] else 0.0
-        return out[:limit]
+            return [dict(feature=feature, times_drifted=count, n=n,
+                         drift_rate=round(count/n, 3))
+                    for feature, count, n in s.execute(query)]
 
     def model_history(self) -> list[dict]:
         with self.session() as s:
@@ -273,6 +268,7 @@ class DriftRepository:
                 {
                     "version": m.version,
                     "algorithm": m.algorithm,
+                    "mlflow_run_id": m.mlflow_run_id,
                     "n_train_rows": m.n_train_rows,
                     "val_accuracy": m.val_accuracy,
                     "val_f1": m.val_f1,

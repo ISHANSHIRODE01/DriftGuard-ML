@@ -11,3 +11,12 @@ with httpx.Client(base_url="http://127.0.0.1:8011",
     print("Serving version",result["model_version"])
     assert result["predictions"][0]["prediction_id"]
     httpx.get("http://127.0.0.1:8511/_stcore/health").raise_for_status()
+
+    snapshot = client.get("/monitoring/snapshot").raise_for_status().json()
+    assert snapshot["state"]["pending"] >= 1 and snapshot["timeline"] and snapshot["models"]
+
+web = "http://127.0.0.1:3000"
+httpx.get(web + "/healthz").raise_for_status()
+httpx.get(web + "/", timeout=30).raise_for_status()
+assert httpx.get(web + "/api/snapshot").status_code == 401
+print("Live API and private dashboard checks passed")

@@ -1,4 +1,5 @@
 """Interactive ELEC2 scenarios. Previews never create pending observations."""
+import os
 from pathlib import Path
 
 from dashboard.demo import preview
@@ -109,6 +110,8 @@ def playground(api, headers, dark):
                      "This measures likelihood, not the size of a price change.")
             if api is None:
                 st.caption("Demo prediction using the saved ELEC2 model.")
+            elif os.getenv("DG_STREAMLIT_WRITES") != "1":
+                st.caption("Read-only preview. Use the operator console to save observations.")
             elif pred.get("prediction_id"):
                 if pred["prediction_id"] in st.session_state.get("my_predictions", {}):
                     st.success("Saved. Open Live to record the actual result in this session.")
@@ -125,12 +128,15 @@ def playground(api, headers, dark):
                         pending = st.session_state.setdefault("my_predictions", {})
                         pending[uid] = (api, name, saved["model_version"])
                         st.session_state.result = (record, sample, saved)
+                        st.session_state.pop("monitoring_result", None)
                         st.rerun()
                     except httpx.HTTPError:
                         st.error("Save could not be confirmed. Check Live before retrying.")
 
 
 def record_outcome(api, headers):
+    if os.getenv("DG_STREAMLIT_WRITES") != "1":
+        return
     pending = st.session_state.get("my_predictions", {})
     choices = {uid: f"{name} ? v{version} ? {uid[:8]}" for uid, (host, name, version)
                in pending.items() if host == api}
@@ -151,6 +157,7 @@ def record_outcome(api, headers):
                            json={"label": int(label == "Above average")}, timeout=12).raise_for_status()
                 del pending[uid]
                 st.session_state.outcome_saved = "Outcome recorded. Accuracy has been updated."
+                st.session_state.pop("monitoring_result", None)
                 st.rerun()
             except httpx.HTTPError:
                 st.error("Outcome could not be confirmed. Check the connection and whether it was already recorded.")

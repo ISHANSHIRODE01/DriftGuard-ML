@@ -1,4 +1,6 @@
 """Beginner-friendly overview of the ELEC2 benchmark and live predictions."""
+import hashlib
+import time
 import json
 import os
 import sys
@@ -61,6 +63,9 @@ def monitoring(url, headers):
             def fetch(path):
                 return client.get(path).raise_for_status().json()
 
+            snapshot = client.get("/monitoring/snapshot")
+            if snapshot.status_code != 404:
+                return snapshot.raise_for_status().json(), None
             state = fetch("/operations")
             if not {"alerts", "fixed_share", "sha256", "pending", "oldest_pending",
                     "latest_label", "outcomes", "history"}.issubset(state):
@@ -81,7 +86,17 @@ def monitoring(url, headers):
 
 api = os.getenv("DG_API_URL", "").strip().rstrip("/")
 headers = {"X-API-Key": os.getenv("DG_API_KEY", "")}
-bundle, reason = monitoring(api, headers) if api else (None, "DG_API_URL is missing.")
+def clear_monitoring():
+    st.session_state.pop("monitoring_result", None)
+
+
+identity = (api, hashlib.sha256(headers["X-API-Key"].encode()).digest())
+cached = st.session_state.get("monitoring_result")
+if cached and cached[0] == identity and time.monotonic() < cached[1]:
+    bundle, reason = cached[2]
+else:
+    bundle, reason = monitoring(api, headers) if api else (None, "DG_API_URL is missing.")
+    st.session_state.monitoring_result = (identity, time.monotonic() + (20 if bundle else 5), (bundle, reason))
 demo = bundle is None
 if demo:
     bundle = json.loads(Path(__file__).with_name("benchmark.json").read_text(encoding="utf8"))
@@ -172,10 +187,10 @@ with live:
         st.subheader("Live monitoring is offline")
         st.write(reason)
         st.caption("The dashboard needs a running DriftGuard API, its base URL and a matching API key. Demo predictions stay separate.")
-        st.button("Retry connection")
+        st.button("Retry connection", on_click=clear_monitoring)
     else:
         alerts()
-        st.button("Refresh results")
+        st.button("Refresh results", on_click=clear_monitoring)
         record_outcome(api, headers)
         st.subheader("Live prediction results")
         st.write("Each prediction needs an actual outcome before we can score it. These results are separate from the historical test batches.")
@@ -212,16 +227,18 @@ with registry:
             st.write("Verified file fingerprint (SHA-256)")
             st.code(state["sha256"] or "Unavailable")
             st.dataframe(state["history"], hide_index=True)
-        with st.expander("Admin · Restore a previous model"):
-            st.warning("Restoring a version changes the model used for future predictions.")
-            with st.form("rollback", clear_on_submit=True):
-                target = st.number_input("Previously active version", min_value=1, step=1)
-                reason = st.text_input("Reason")
-                secret = st.text_input("Operator key", type="password")
-                if st.form_submit_button("Restore model"):
-                    try:
-                        httpx.post(api + "/rollback", headers={**headers, "X-Admin-Key": secret},
-                                   json={"version":target,"reason":reason}).raise_for_status()
-                        st.rerun()
-                    except httpx.HTTPError:
-                        st.error("Restore failed. Check the operator key, reason, version and model file.")
+        if os.getenv("DG_STREAMLIT_WRITES") == "1":
+            with st.expander("Admin · Restore a previous model"):
+                st.warning("Restoring a version changes the model used for future predictions.")
+                with st.form("rollback", clear_on_submit=True):
+                    target = st.number_input("Previously active version", min_value=1, step=1)
+                    reason = st.text_input("Reason")
+                    secret = st.text_input("Operator key", type="password")
+                    if st.form_submit_button("Restore model"):
+                        try:
+                            httpx.post(api + "/rollback", headers={**headers, "X-Admin-Key": secret},
+                                       json={"version":target,"reason":reason}).raise_for_status()
+                            clear_monitoring()
+                            st.rerun()
+                        except httpx.HTTPError:
+                            st.error("Restore failed. Check the operator key, reason, version and model file.")

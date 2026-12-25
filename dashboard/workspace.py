@@ -2,25 +2,12 @@
 from html import escape
 import uuid
 
-import numpy as np
+from src.drift.workspace import sample
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from src.drift.workspace import compare, export_html, export_json, profile, read_csv
-
-
-def sample():
-    rng = np.random.default_rng(12)
-
-    def rows(new):
-        return pd.DataFrame({
-            "visits": rng.poisson(7 if new else 4, 400),
-            "device": rng.choice(["Mobile", "Desktop"], 400, p=[.78, .22] if new else [.5, .5]),
-            "minutes": rng.normal(25, 3, 400).round(2),
-            "converted": rng.random(400) < .2,
-        }).to_csv(index=False).encode()
-    return read_csv(rows(False)), read_csv(rows(True))
 
 
 def quality(ref, inc):

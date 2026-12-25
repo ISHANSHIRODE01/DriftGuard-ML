@@ -9,6 +9,14 @@ concept-drift benchmark against a no-retraining control.
 
 ---
 
+## Client handover
+
+Review the [release decision and operating procedures](docs/HANDOVER.md) before deploying.
+
+## Web console
+
+Start the [Next.js console](docs/WEB.md) to explore model performance, run predictions, compare CSVs and inspect the registry. The console uses the same FastAPI service as the existing dashboard. The saved demo works without a database.
+
 ## The problem
 
 A deployed model does not fail loudly. It keeps returning predictions with
@@ -101,8 +109,7 @@ The gate promoted 5 of 12 candidates. F1 improved by about 22.6% relative to
 the control. Accuracy fell slightly. The previous single-batch implementation
 achieved 0.5806 F1 locally. More selective promotion reduced model changes
 and also reduced benchmark performance. Historical figures under reports/
-and the original interview notes describe that earlier policy. Current output
-is in `.local/reports`.
+describe that earlier policy. Regenerate the current output with the benchmark commands above.
 
 ## Policy and limits
 
@@ -140,9 +147,9 @@ The CSV champion version reflects the state after the decision.
 
 ## Docker Compose
 
-Stop the native launcher first. Supply four separate persistent random hex
-values in an ignored .env file for DG_DB_PASSWORD, DG_API_KEY, DG_ADMIN_KEY
-and DG_SIGNING_KEY. Use at least 32 random bytes each. Run
+Stop the native launcher first. Supply five separate persistent random hex
+values in an ignored .env file for DG_DB_PASSWORD, DG_API_KEY, DG_ADMIN_KEY,
+DG_SIGNING_KEY, BETTER_AUTH_SECRET. Use at least 32 random bytes each. Run
 `docker compose up --build`. The bootstrap service migrates PostgreSQL,
 downloads and trains on first use, and verifies signed model bytes. Persist
 the pgdata and models volumes together with the signing secret. The first

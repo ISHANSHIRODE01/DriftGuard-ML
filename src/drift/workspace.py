@@ -191,3 +191,16 @@ def export_html(name, report):
                       table(["Column","Type","Missing","Distinct","Infinite"],
                             [[k,v["type"],v["missing"],v["distinct"],v["nonfinite"]] for k,v in info["columns"].items()])])
     return "".join(parts + ["</html>"]).encode("utf8")
+
+
+def sample():
+    rng = np.random.default_rng(12)
+
+    def rows(new):
+        return pd.DataFrame({
+            "visits": rng.poisson(7 if new else 4, 400),
+            "device": rng.choice(["Mobile", "Desktop"], 400, p=[.78, .22] if new else [.5, .5]),
+            "minutes": rng.normal(25, 3, 400).round(2),
+            "converted": rng.random(400) < .2,
+        }).to_csv(index=False).encode()
+    return read_csv(rows(False)), read_csv(rows(True))

@@ -37,6 +37,22 @@ services:
       bootstrap: {condition: service_completed_successfully}
     volumes: ["models:/app/artifacts:ro"]
 
+  web:
+    build: ./frontend
+    environment:
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?required}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://127.0.0.1:3000}
+      DG_AUTH_DATABASE_URL: postgresql://driftguard:${DG_DB_PASSWORD}@db:5432/driftguard
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      DG_API_KEY: ${DG_API_KEY:?required}
+      DG_API_URL: http://api:8000
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: {condition: service_healthy}
+
   dashboard:
     build: .
     command: streamlit run dashboard/app.py --server.port=8501 --server.address=0.0.0.0 --server.headless=true

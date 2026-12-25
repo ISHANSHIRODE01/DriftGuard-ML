@@ -26,6 +26,9 @@ from collections import deque
 from fastapi import Request, Header, Depends
 from fastapi.responses import JSONResponse, PlainTextResponse
 from opentelemetry.sdk.trace import TracerProvider
+from src.api.console import router
+from src.api.monitoring import Monitor, lifespan
+from dashboard.demo import preview
 from src.artifacts import verified
 from src.db.models import Observation
 from src.operations import record_label, status, rollback
@@ -37,11 +40,13 @@ from src.data.loader import FEATURES
 from src.db.repository import DriftRepository
 
 app = FastAPI(
+    lifespan=lifespan,
     title="DriftGuard",
     description="Drift-monitored model serving with a champion-challenger registry",
     version="1.0.0",
 )
 
+app.state.monitor = Monitor(30)
 _repo: Optional[DriftRepository] = None
 _lock = threading.Lock()
 _cache = {}
@@ -53,7 +58,9 @@ _tracer = TracerProvider().get_tracer("driftguard")
 def repo():
     global _repo
     if _repo is None:
-        _repo = DriftRepository(os.getenv("DATABASE_URL"))
+        with _lock:
+            if _repo is None:
+                _repo = DriftRepository(os.getenv("DATABASE_URL"))
     return _repo
 
 
@@ -127,6 +134,11 @@ def ready():
     return {"status":"ready", "version": version}
 
 
+@app.get("/monitoring/snapshot", dependencies=[Depends(authorized)])
+def snapshot():
+    return app.state.monitor.read(repo())
+
+
 @app.get("/operations", dependencies=[Depends(authorized)])
 def operations():
     return status(repo())
@@ -144,11 +156,13 @@ def label(uid: uuid.UUID, outcome: Outcome):
         raise HTTPException(404, "Unknown prediction")
     except ValueError:
         raise HTTPException(409, "Label already recorded")
+    app.state.monitor.invalidate()
     return {"status":"recorded"}
 
 
 class Rollback(BaseModel):
-    version: int
+    model_config = {"str_strip_whitespace": True}
+    version: int = Field(ge=1, strict=True)
     reason: str = Field(min_length=3, max_length=200)
 
 
@@ -161,6 +175,7 @@ def revert(body: Rollback, x_admin_key: str = Header("")):
         rollback(repo(), body.version, body.reason)
     except ValueError:
         raise HTTPException(409, "Invalid rollback target")
+    app.state.monitor.invalidate()
     return ready()
 
 
@@ -207,6 +222,7 @@ def predict(req: PredictRequest, preview: bool = False):
         with repo().session() as s:
             s.add_all(Observation(id=uid, version=version, prediction=int(p))
                       for uid,p in zip(ids,preds))
+        app.state.monitor.invalidate()
     return {
         "model_version": version,
         "n_records": len(df),
@@ -231,3 +247,11 @@ def features(limit: int = 10):
 @app.get("/models", dependencies=[Depends(authorized)])
 def models():
     return {"models": repo().model_history()}
+
+
+@router.post("/preview")
+def benchmark_preview(record: Record):
+    return preview(record.model_dump())
+
+
+app.include_router(router, prefix="/console", dependencies=[Depends(authorized)])

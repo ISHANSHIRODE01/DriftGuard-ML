@@ -27,7 +27,10 @@ def service(tmp_path, monkeypatch):
                                   m.val_f1, m.val_roc_auc, m.artifact_path)
         repo.promote(mid, "test")
     with TestClient(web.app, headers={"X-API-Key": "test-client"}) as client:
-        yield client, {"records": [X.iloc[0].to_dict()]}
+        try:
+            yield client, {"records": [X.iloc[0].to_dict()]}
+        finally:
+            repo.engine.dispose()
 
 
 def test_delayed_outcomes(service):
@@ -48,6 +51,8 @@ def test_rollback_and_integrity(service, tmp_path):
     client, payload = service
     body = {"version":1, "reason":"recovery"}
     assert client.post("/rollback",json=body).status_code == 403
+    assert client.post("/rollback", json={"version":1, "reason":"   "},
+                       headers={"X-Admin-Key":"test-operator"}).status_code == 422
     result = client.post("/rollback",json=body,headers={"X-Admin-Key":"test-operator"})
     assert result.json()["version"] == 1
     path = tmp_path / "model_v1.joblib"
@@ -136,6 +141,7 @@ def test_archive_restart_and_integrity(service, tmp_path, monkeypatch):
 
 
 def test_dashboard_save_and_outcome(service, monkeypatch):
+    monkeypatch.setenv("DG_STREAMLIT_WRITES", "1")
     import httpx
     from contextlib import nullcontext
     from streamlit.testing.v1 import AppTest
@@ -155,3 +161,94 @@ def test_dashboard_save_and_outcome(service, monkeypatch):
     assert not app.exception and not app.error
     state = client.get("/operations").json()
     assert state["pending"] == 0 and state["outcomes"][0]["count"] == 1
+
+
+def test_monitoring_snapshot_reused_and_invalidated(service):
+    client, payload = service
+    def read():
+        return client.get("/monitoring/snapshot").raise_for_status().json()
+    first = read()
+    assert read() == first
+    client.post("/predict?preview=true", json=payload).raise_for_status()
+    assert read() == first
+    uid = client.post("/predict", json=payload).json()["predictions"][0]["prediction_id"]
+    assert read()["state"]["pending"] == 1
+    client.post("/labels/" + uid, json={"label": 1}).raise_for_status()
+    assert read()["state"]["pending"] == 0
+
+
+def test_background_monitor_serves_cached_read_during_refresh(service):
+    from threading import Event, Thread
+    from src.api.monitoring import Monitor
+    monitor = Monitor(30)
+    repository = web.repo()
+    old = monitor.read(repository)
+    started, release = Event(), Event()
+    collect = monitor.collect
+
+    def delayed(source):
+        started.set()
+        release.wait(2)
+        collect(source)
+
+    monitor.collect = delayed
+    # Trigger one background cycle without depending on the scheduler's timing.
+    from unittest.mock import Mock
+    monitor.stop.wait = Mock(side_effect=[False, True])
+    thread = Thread(target=monitor.run)
+    thread.start()
+    try:
+        assert started.wait(1)
+        assert monitor.read(repository) is old
+    finally:
+        monitor.stop.set()
+        release.set()
+        thread.join(3)
+    assert monitor.current is not old
+    assert not thread.is_alive()
+
+
+def test_streamlit_is_read_only_by_default(service, monkeypatch):
+    import httpx
+    from contextlib import nullcontext
+    from streamlit.testing.v1 import AppTest
+
+    client, _ = service
+    monkeypatch.delenv("DG_STREAMLIT_WRITES", raising=False)
+    monkeypatch.setenv("DG_API_URL", "http://testserver")
+    monkeypatch.setattr(httpx, "Client", lambda **kwargs: nullcontext(client))
+    monkeypatch.setattr(httpx, "post", client.post)
+    app = AppTest.from_file("../dashboard/app.py").run(timeout=20)
+    assert not app.exception and app.session_state.source == "http://testserver"
+    assert not {"Save prediction", "Submit outcome", "Restore model"} & {b.label for b in app.button}
+    assert client.get("/operations").json()["pending"] == 0
+
+
+def test_restore_database_and_signed_models(service, tmp_path, monkeypatch):
+    from contextlib import closing
+    import sqlite3
+    from src.db.archive import restore_promoted
+
+    client, payload = service
+    monkeypatch.setenv("DG_ARTIFACTS", str(tmp_path))
+    restore_promoted(web.repo())
+    saved = client.post("/predict", json=payload).json()
+    uid = saved["predictions"][0]["prediction_id"]
+    target = tmp_path / "recovered.db"
+    with closing(sqlite3.connect(tmp_path / "ops.db")) as source, closing(sqlite3.connect(target)) as copy:
+        source.backup(copy)
+        assert copy.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    recovered = DriftRepository(f"sqlite:///{target}")
+    try:
+        for path in tmp_path.glob("model_v*.*"):
+            path.unlink()
+        monkeypatch.setattr(web, "_repo", recovered)
+        web._cache.clear()
+        restore_promoted(recovered)
+        assert client.get("/readyz").json()["version"] == saved["model_version"]
+        result = client.post("/predict?preview=true", json=payload).json()
+        assert result["predictions"][0]["probability_up"] == saved["predictions"][0]["probability_up"]
+        assert client.post(f"/labels/{uid}", json={"label": 1}).status_code == 200
+        assert client.get("/operations").json()["pending"] == 0
+    finally:
+        recovered.engine.dispose()

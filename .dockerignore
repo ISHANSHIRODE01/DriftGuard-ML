@@ -8,3 +8,5 @@
 !dashboard/
 !.streamlit/config.toml
 **/__pycache__
+
+frontend
