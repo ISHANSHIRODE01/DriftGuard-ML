@@ -1,0 +1,28 @@
+# Frontend only. Link the existing API and database via Render secrets.
+services:
+  - type: web
+    name: driftguard-console
+    runtime: node
+    region: oregon
+    plan: free
+    branch: main
+    repo: https://github.com/ISHANSHIRODE01/DriftGuard-ML
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24.16.0"
+      - key: DG_MODE
+        value: demo
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: BETTER_AUTH_URL
+        value: https://driftguard-console.onrender.com
+      - key: DG_API_URL
+        sync: false
+      - key: DG_API_KEY
+        sync: false
+      - key: DG_AUTH_DATABASE_URL
+        sync: false
