@@ -19,10 +19,18 @@ services:
       - key: BETTER_AUTH_SECRET
         generateValue: true
       - key: BETTER_AUTH_URL
-        value: https://driftguard-console.onrender.com
+        fromService:
+          type: web
+          name: driftguard-console
+          envVarKey: RENDER_EXTERNAL_URL
       - key: DG_API_URL
-        sync: false
+        value: https://driftguard-api-mi1d.onrender.com
       - key: DG_API_KEY
-        sync: false
+        fromService:
+          type: web
+          name: driftguard-api
+          envVarKey: DG_API_KEY
       - key: DG_AUTH_DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: driftguard-db
+          property: connectionString
